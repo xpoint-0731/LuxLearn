@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知光 LuxLearn</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/css/legacy.css">
+  <link rel="stylesheet" href="/assets/css/lux.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">跳到主要内容</a>
+
+<div class="shell">
+  <aside class="rail" aria-label="站点导航">
+    <button type="button" class="wordmark" data-view="page-workspace" aria-label="知光工作台"><img src="/assets/assets/luxlearn-logo-light.svg" alt="LuxLearn"></button>
+    <div class="rail-caption"><b>知光</b><span>课程复习与笔记市场</span></div>
+    <nav class="rail-nav" aria-label="主要页面">
+      <div class="nav-label">复习</div>
+      <button type="button" class="nav-link" data-view="page-workspace"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#grid"/></svg><span>工作台</span><small>01</small></button>
+      <button type="button" class="nav-link" data-view="page-library"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#folder"/></svg><span>资料库</span><small>02</small></button>
+      <button type="button" class="nav-link" data-view="page-practice"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg><span>练习与答疑</span><small>03</small></button>
+      <div class="nav-label nav-label-market">集市</div>
+      <button type="button" class="nav-link" data-view="page-home"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#store"/></svg><span>笔记市场</span><small>04</small></button>
+      <button type="button" class="nav-link" data-view="page-msg"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#message"/></svg><span>消息</span><small id="msg-badge" style="display:none"></small></button>
+      <button type="button" class="nav-link" data-view="page-me"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"/></svg><span>我的账户</span></button>
+    </nav>
+    <div class="rail-foot"><button type="button" class="nav-link" data-view="page-settings"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#settings"/></svg><span>AI 设置</span></button>
+      <div class="edition"><span>课堂演示</span><b>V0.2</b></div>
+    </div>
+  </aside>
+  <div class="body-shell">
+    <header class="masthead">
+      <div class="breadcrumb"><button class="mobile-brand" type="button" data-view="page-workspace" aria-label="知光工作台"><img src="/assets/assets/favicon.svg" alt=""></button><span>知光</span><span class="breadcrumb-slash">/</span><strong id="view-name">工作台</strong></div>
+      <div class="mast-actions"><button type="button" class="quiet-icon theme-button" id="theme-toggle" aria-label="切换到深色主题" title="切换配色"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#moon"/></svg></button><button type="button" class="account-trigger" id="top-account"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"/></svg><span id="top-who">登录</span></button></div>
+    </header>
+
+<main class="stage" id="main-content" tabindex="-1">
+
+<section class="page on" id="page-workspace" aria-labelledby="workspace-heading">
+  <div class="workspace-hero">
+    <div class="hero-copy"><div class="kicker"><span class="index-chip">01</span> 知光工作台</div>
+      <h1 id="workspace-heading">从一份课件<br>开始复习<span class="hero-dot">。</span></h1>
+      <p>把笔记、课件和试卷放在同一门课下。<br class="desktop-break">碰到没弄懂的地方，再从那一页开始练。</p>
+      <button type="button" class="solid-button" data-view="page-library">打开资料库 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button>
+    </div>
+    <div class="hero-image" aria-hidden="true"><img src="/assets/assets/prism-field.svg" alt=""><span class="figure-id">FIG. 01&nbsp; / &nbsp;PRISM</span></div>
+  </div>
+  <div class="section-heading"><h2>从这里开始</h2><span>收纳资料 / 复习 / 交换笔记</span></div>
+  <div class="workspace-grid">
+    <article class="block block-library"><span class="block-index">01 / 资料</span><div class="block-glyph"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#folder"/></svg></div><h3>资料库</h3><p>给不同课程的课件、笔记和试卷留一个固定位置。</p><button type="button" class="text-action" data-view="page-library">查看资料库 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article>
+    <article class="block block-practice"><span class="block-index">02 / 复习</span><div class="block-glyph"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg></div><h3>练习与答疑</h3><p>选一份资料出题，或者就没看懂的那一段提问。</p><button type="button" class="text-action" data-view="page-practice">查看练习入口 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article>
+    <article class="block block-market"><span class="block-index">03 / 集市</span><div class="block-glyph"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#store"/></svg></div><h3>笔记市场</h3><p>浏览同学发布的笔记，也可以把自己的整理分享出来。</p><button type="button" class="text-action" data-view="page-home">浏览笔记 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article>
+  </div>
+  <div class="workbench-foot"><span>知光 <b>／</b> LUXLEARN</span><span>V0.2 <b>／</b> 课堂演示版</span></div>
+</section>
+<section class="page tool-page" id="page-library" aria-labelledby="library-heading">
+  <div class="page-intro"><div><div class="kicker"><span class="index-chip">02</span> 个人复习</div><h1 id="library-heading">资料库</h1><p>按课程整理自己的笔记、课件和试卷。</p></div><button type="button" class="solid-button" data-tool="upload"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg> 添加资料</button></div>
+  <div class="tool-layout"><article class="tool-panel"><div class="mini-kicker">资料收纳</div><h2>先从课程开始</h2><p>这里预留了私人资料库。上传、分类和保存还没有接入。</p><div class="type-strip"><span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#file"/></svg> 笔记</span><span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#layers"/></svg> 课件</span><span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg> 试卷</span></div></article><article class="tool-panel accent-panel"><div class="mini-kicker">整理</div><h2>分类建议</h2><p>后续会根据资料内容建议课程、章节和资料类型，由你确认。</p><button type="button" class="text-action" data-tool="classify">查看分类入口 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article></div>
+</section>
+<section class="page tool-page" id="page-practice" aria-labelledby="practice-heading">
+  <div class="page-intro"><div><div class="kicker"><span class="index-chip">03</span> 个人复习</div><h1 id="practice-heading">练习与答疑</h1><p>围绕已经在看的那份资料复习。</p></div></div>
+  <div class="tool-layout"><article class="tool-panel"><div class="mini-kicker">出题</div><h2>用一份资料出题</h2><p>后续会支持从课件或试卷生成练习，并把原题与 AI 仿题分开。</p><button type="button" class="text-action" data-tool="quiz">查看出题入口 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article><article class="tool-panel accent-panel"><div class="mini-kicker">答疑</div><h2>问这份资料</h2><p>后续会提供带原页依据的回答，便于核对原文。</p><button type="button" class="text-action" data-tool="ask">查看答疑入口 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article></div>
+  <button type="button" class="secondary-link" data-view="page-tutor">打开原版练习工具 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button>
+</section>
+<section class="page tool-page" id="page-settings" aria-labelledby="settings-heading">
+  <div class="page-intro"><div><div class="kicker"><span class="index-chip">AI</span> 连接设置</div><h1 id="settings-heading">AI 设置</h1><p>以后可以选择知光提供的模型，或接入自己的 API。</p></div></div>
+  <div class="tool-layout"><article class="tool-panel"><div class="mini-kicker">内置服务</div><h2>知光模型</h2><p>后续由站点统一提供。费用和使用额度会在启用前说明。</p><button type="button" class="text-action" data-tool="managed">查看内置服务 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article><article class="tool-panel accent-panel"><div class="mini-kicker">自带模型</div><h2>自己的 API</h2><p>这版先留设置入口，不采集、不保存 API Key。</p><button type="button" class="text-action" data-tool="personal">查看接入入口 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></article></div>
+</section>
+
+
+<!-- ============ 首页 ============ -->
+<div class="page" id="page-home">
+
+  <div class="page-intro market-intro"><div><div class="kicker"><span class="index-chip">04</span> 同学分享</div><h1>笔记市场</h1><p>找一份对得上你这门课的笔记。</p></div><button type="button" class="solid-button" data-view="page-publish"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg> 发布笔记</button></div>
+  <div class="market-layout">
+    <div class="market-stream">
+      <div class="search-wrap"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg><label class="visually-hidden" for="kw">搜索笔记</label><input class="search" id="kw" type="search" placeholder="搜索笔记、课程或关键词" oninput="debouncedHome()"></div>
+      <div class="chips" id="chips" aria-label="筛选笔记">
+        <button type="button" class="chip on" data-f="all" data-sort="latest" data-subj="" onclick="setFilter(this)">全部笔记</button>
+        <button type="button" class="chip" data-f="sell" data-sort="latest" data-subj="" onclick="setFilter(this)">出售</button>
+        <button type="button" class="chip" data-f="swap" data-sort="latest" data-subj="" onclick="setFilter(this)">可互换</button>
+        <button type="button" class="chip" data-f="all" data-sort="latest" data-subj="数学" onclick="setFilter(this)">数学</button>
+        <button type="button" class="chip" data-f="all" data-sort="latest" data-subj="英语" onclick="setFilter(this)">英语</button>
+        <button type="button" class="chip" data-f="all" data-sort="latest" data-subj="计算机" onclick="setFilter(this)">计算机</button>
+      </div>
+      <div class="market-heading"><h2>笔记列表</h2><span id="market-count" aria-live="polite"></span></div>
+      <div id="msg-tip"></div><div id="note-list" aria-live="polite"></div>
+    </div>
+    <aside class="market-aside"><div class="mini-kicker">交易说明</div><h2>先看内容，<br>再决定要不要买。</h2><p>这是课堂演示。订单会记录，但不会扣真实费用。</p><button type="button" class="text-action" data-view="page-me">查看我的交易 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></aside>
+  </div>
+
+</div>
+
+<!-- ============ 发布页 ============ -->
+<div class="page" id="page-publish">
+  <div class="topbar"><span>发布笔记</span></div>
+  <div class="card">
+    <div class="label">笔记标题</div>
+    <input class="input" id="p-title" placeholder="例：电子商务交易类型复习笔记">
+    <div class="label">学科 / 年级</div>
+    <div style="display:flex;gap:10px">
+      <select class="input" id="p-subject" style="flex:1">
+        <option>数学</option><option>英语</option><option>计算机</option><option>物理</option>
+        <option>电子商务</option><option>化学</option><option>经济</option><option>管理</option><option>其他</option>
+      </select>
+      <select class="input" id="p-grade" style="flex:1">
+        <option>大一</option><option>大二</option><option>大三</option><option>大四</option><option>研究生</option>
+      </select>
+    </div>
+    <div class="label">交易方式</div>
+    <div class="type-row">
+      <div class="type on" id="t-sell" onclick="setType('sell')">出售</div>
+      <div class="type" id="t-swap" onclick="setType('swap')">互换</div>
+    </div>
+    <div id="price-box">
+      <div class="label">售价（元）</div>
+      <input class="input" id="p-price" type="number" step="0.1" min="0" placeholder="例：9.9" oninput="updateFee()">
+      <div class="fee-tip" id="fee-tip">平台每笔交易抽成 4%，你实收 0 元（模拟）</div>
+    </div>
+    <div class="label">笔记简介</div>
+    <textarea class="input" id="p-content" placeholder="介绍笔记内容；选择「互换」时，写明你想换什么笔记"></textarea>
+    <div class="ai-row">
+      <button class="ai-btn" id="btn-polish" onclick="showTool('polish')">AI 润色简介</button>
+    </div>
+    <div class="label">笔记图片 <small>选填，最多 3 张</small></div>
+    <div id="img-row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"></div>
+    <input type="file" id="p-file" accept="image/*" style="display:none" onchange="uploadImg(this)">
+    <button type="button" class="ai-btn" style="background:#f0f1f3;color:#5b6472" onclick="document.getElementById('p-file').click()">添加图片</button>
+  </div>
+  <button class="btn" id="btn-pub" onclick="submitNote()">确认发布</button>
+  <div class="footer-tip" style="padding-top:0">仅发布你有权公开的内容。</div>
+</div>
+
+<!-- ============ 我的页 ============ -->
+<div class="page" id="page-me">
+  <div class="topbar"><span>我的</span></div>
+  <div class="me-hero">
+    <div class="avatar"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"/></svg></div>
+    <div>
+      <div class="nick" id="me-nick"></div>
+      <div class="sub">ID：<span id="me-id"></span>（刷新不变，换设备才会变）</div>
+    </div>
+    <button class="wbtn" onclick="changeNick()">改名</button>
+  </div>
+  <div class="wallet">
+    <div class="top">
+      <div>
+        <div class="muted">钱包余额</div>
+        <div class="balance"><small>¥</small> <span id="me-balance"></span></div>
+      </div>
+      <button class="wbtn" onclick="withdraw()">提现</button>
+    </div>
+    <div class="muted" style="margin-top:4px">收入已扣除平台 4% 手续费 · 模拟支付</div>
+    <div class="stat-row">
+      <div class="stat"><div class="v" id="me-points">0</div><div class="k">积分</div></div>
+      <div class="stat"><div class="v" id="stat-mine">0</div><div class="k">我发布的</div></div>
+      <div class="stat"><div class="v" id="stat-owned">0</div><div class="k">我获取的</div></div>
+      <div class="stat"><div class="v" id="stat-tx">0</div><div class="k">交易</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="sec">互换请求（<span id="swap-count"></span>）</div>
+    <div id="swap-list"></div>
+  </div>
+  <div class="card">
+    <div class="sec">我发布的笔记（<span id="mine-count"></span>）</div>
+    <div id="mine-list"></div>
+  </div>
+  <div class="card">
+    <div class="sec">已获取的笔记（<span id="owned-count"></span>）</div>
+    <div id="owned-list"></div>
+  </div>
+  <div class="card">
+    <div class="sec">提现记录</div>
+    <div id="wd-list"></div>
+  </div>
+  <div class="card">
+    <div class="sec">交易记录（<span id="tx-count"></span>）</div>
+    <div id="tx-list"></div>
+  </div>
+  <div class="card">
+    <div class="sec">学习计划（<span id="plan-count"></span>）</div>
+    <div id="plan-list"></div>
+  </div>
+  <button class="btn ghost" onclick="switchIdentity()">退出登录</button>
+  <div class="card" id="admin-entry" style="display:none">
+    <div class="sec">管理后台（仅管理员可见）</div>
+    <div id="admin-box"></div>
+  </div>
+</div>
+
+<!-- ============ 详情页 ============ -->
+<div class="page" id="page-detail">
+  <button type="button" class="back" data-view="page-home">‹ 返回笔记市场</button>
+  <div id="detail-box" style="padding-bottom:110px"></div>
+  <div class="actbar" id="actbar"></div>
+</div>
+
+<!-- ============ 消息列表页 ============ -->
+<div class="page" id="page-msg">
+  <div class="topbar"><span>消息</span><span onclick="renderMsgPage();toast('已刷新')" style="font-size:13px;font-weight:400;color:var(--brand-d)">⟳ 刷新</span></div>
+  <div class="card" id="convo-list"></div>
+</div>
+
+<!-- ============ 同学列表页 ============ -->
+<div class="page" id="page-users">
+  <div class="topbar"><span>同学</span></div>
+  <div class="card">
+    <div class="muted" style="margin-bottom:8px">已有 <span id="user-total">0</span> 位同学加入，点同学可私聊或看TA的笔记</div>
+    <div id="user-list"></div>
+  </div>
+</div>
+
+<!-- ============ 私信聊天页 ============ -->
+<div class="page" id="page-chat">
+  <div class="back" onclick="showPage('page-msg')">‹ <span id="chat-with"></span></div>
+  <div class="chat-msgs" id="p2p-msgs" style="min-height:calc(100vh - 130px);padding-bottom:76px"></div>
+  <div class="p2p-input">
+    <input id="p2p-in" placeholder="发消息…" onkeydown="if(event.key==='Enter')sendP2P()">
+    <button onclick="sendP2P()">发送</button>
+  </div>
+</div>
+
+<!-- ============ 原版练习页 ============ -->
+<div class="page" id="page-tutor">
+  <div class="topbar"><span>🎯 原版练习</span><span onclick="loadTutor();toast('已刷新')" style="font-size:13px;font-weight:400;color:var(--brand-d)">⟳ 刷新</span></div>
+  <div class="tutor-hero">
+    <div class="h-title"> 学习教练「小笔」</div>
+    <div class="h-sub" id="tutor-sub">笔记驱动 · 每天出几道复习题，把笔记真啃下来</div>
+    <div class="growth-bar" id="growth-bar">
+      <div class="growth-top">
+        <span class="growth-lv" id="growth-lv">🌱 新手上路</span>
+        <span class="growth-next" id="growth-next">连续打卡，升级解锁称号</span>
+      </div>
+      <div class="growth-track"><i id="growth-fill"></i></div>
+    </div>
+    <div class="hero-main">
+      <div class="mastery-ring" id="mastery-ring"><div class="mr-in"><b id="mastery-val">0</b><span>掌握度</span></div></div>
+      <div class="h-stat">
+        <div><div class="v" id="tutor-streak">0</div><div class="k">连续闯关(天)</div><div class="k" id="tutor-best" style="font-size:10px;opacity:.7">最高 0 天</div></div>
+        <div><div class="v" id="tutor-due">0</div><div class="k">今日待打卡</div></div>
+        <div><div class="v" id="tutor-weak">0</div><div class="k">薄弱知识点</div></div>
+      </div>
+    </div>
+    <div class="week-heat">
+      <div class="wh-label">本周打卡</div>
+      <div class="wh-cells" id="week-heat"></div>
+    </div>
+  </div>
+  <div style="padding:0 12px 12px">
+    <div class="card advice-card" id="advice-card" onclick="runAdvice()">
+      <div class="sec">🚀 今日攻克建议</div>
+      <div id="tutor-advice"></div>
+    </div>
+    <div class="card">
+      <div class="sec">✍️ 今日抽查 · 闯关（笔记驱动 · 核心特色）</div>
+      <div id="tutor-quiz-note" class="muted" style="margin-bottom:10px"></div>
+      <div id="quiz-progress" style="display:none">
+        <div class="qp-bar"><i id="qp-fill"></i></div>
+        <div class="qp-meta"><span id="qp-pos">第 1 / 5 关</span><span id="qp-combo" class="qp-combo"></span><span id="qp-score">0 分</span></div>
+      </div>
+      <button class="ai-btn" id="gen-quiz-btn" onclick="genQuiz()">⚔️ 开始闯关</button>
+      <div id="tutor-quiz" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <div class="sec">📌 今日任务</div>
+      <div id="tutor-today"></div>
+    </div>
+    <div class="card">
+      <div class="sec">📕 错题本（<span id="wrong-count">0</span>）<span class="more" id="wrong-clear" onclick="clearWrong()" style="float:right;font-size:12px;color:var(--sub);font-weight:400;cursor:pointer">清空</span></div>
+      <div id="wrong-list"></div>
+      <button class="btn" id="redo-btn" style="display:none;margin-top:10px" onclick="redoWrong()">🔁 重练错题</button>
+    </div>
+    <div class="card">
+      <div class="sec">📉 薄弱知识点（答错自动累计）</div>
+      <div id="tutor-weak-list"></div>
+    </div>
+    <div class="card">
+      <div class="sec">🎯 进行中学习计划（<span id="tutor-plan-count">0</span>）</div>
+      <div id="tutor-plans"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 跨校备考小组页 ============ -->
+<div class="page" id="page-groups">
+  <div class="topbar"><span>👥 跨校备考小组</span><span onclick="loadGroups();toast('已刷新')" style="font-size:13px;font-weight:400;color:var(--brand-d)">⟳ 刷新</span></div>
+  <div class="card" style="background:linear-gradient(135deg,#eef2ff,#faf5ff);border:1px solid #e3e8ff">
+    <div class="sec" style="color:#5b21b6"> 一个人背书很累，一群人互相卷才快</div>
+    <div class="muted" style="line-height:1.7">加入跨校备考小组，成员共享笔记、每日打卡上榜。找到同频的战友，把笔记真正啃下来。</div>
+    <button class="ai-btn" style="margin-top:10px" onclick="openCreateGroup()">＋ 创建我的小组</button>
+  </div>
+  <div id="group-list"></div>
+  <div class="footer-tip">学习路上，一个人可以走得快，一群人走得远</div>
+</div>
+
+
+<!-- ============ 铜板购商城页 ============ -->
+<div class="page" id="page-shop">
+  <div class="topbar"><span>🪙 铜板购</span><span onclick="renderShop();toast('已刷新')" style="font-size:13px;font-weight:400;color:var(--brand-d)">⟳ 刷新</span></div>
+  <div class="shop-wallet">
+    <div class="c">🪙</div>
+    <div><div class="n" id="shop-points">0</div><div class="l">我的铜板 · 学习赚，商城花</div></div>
+  </div>
+  <div class="shop-sec">学习任务赚铜板</div>
+  <div class="shop-task">
+    <div style="font-size:24px">📖</div>
+    <div class="tx"><div class="t">完成今日闯关</div><div class="d">答对越多铜板越多，全对 +30</div></div>
+    <button class="b" onclick="goTab(document.querySelector('[data-p=page-tutor]'))">去闯关</button>
+  </div>
+  <div class="shop-sec">🛍️ 精选好物 · 铜板兑换</div>
+  <div class="shop-goods" id="shop-goods"></div>
+  <div class="shop-sec">📦 我的兑换 · 待收货（<span id="od-count">0</span>）</div>
+  <div id="my-orders"></div>
+  <div class="footer-tip">精选官方文创实物 · 学习赚铜板，商城兑好物 · 支付为模拟演示</div>
+</div>
+
+
+<!-- ============ 商品详情页 ============ -->
+<div class="page" id="page-shop-detail">
+  <div class="topbar"><span>商品详情</span><span onclick="showPage('page-shop')" style="font-size:13px;font-weight:400;color:var(--brand-d)">返回商城 ›</span></div>
+  <div id="shop-detail-body"></div>
+</div>
+
+</main>
+  </div>
+</div>
+<dialog class="entry-dialog" id="entry-dialog" aria-labelledby="entry-title"><form method="dialog"><button type="submit" class="quiet-icon" aria-label="关闭">×</button><div class="mini-kicker">功能预览</div><h2 id="entry-title"></h2><p id="entry-description"></p><button type="submit" class="solid-button">返回</button></form></dialog>
+<!-- ============ 通用弹窗 ============ -->
+<div class="mask" id="mask" role="dialog" aria-modal="true" aria-labelledby="d-title">
+  <div class="dialog">
+    <h3 id="d-title"></h3>
+    <p id="d-content"></p>
+    <div id="d-extra"></div>
+    <div class="ops" id="d-ops"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- ============ 继续（账号+密码为主；手机号验证码为备用） ============ -->
+<div class="mask" id="login-mask" role="dialog" aria-modal="true" aria-label="登录知光" style="display:none;z-index:300">
+  <div class="dialog" style="max-width:330px">
+    <div class="auth-heading"><h3>登录知光</h3><button type="button" class="quiet-icon" data-close-login aria-label="关闭登录">×</button></div>
+    <p style="font-size:12px;color:#8a93a3;margin-bottom:12px">登录后可以发布笔记和查看交易。</p>
+
+    <!-- 账号密码 -->
+    <div id="lg-pane-pwd">
+      <input id="lg-name" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="昵称（2-16 字）" maxlength="16">
+      <input id="lg-pwd" type="password" class="input" style="width:100%;margin-bottom:6px;box-sizing:border-box" placeholder="密码（至少 6 位）" maxlength="32">
+      <div id="lg-tip" style="font-size:11px;color:#e64340;min-height:16px;margin-bottom:8px"></div>
+      <button class="btn primary" style="width:100%" onclick="doPwdLogin()">继续</button>
+      <p style="font-size:11px;color:#b6bcc7;margin-top:8px;text-align:center">新昵称会创建一个账号。</p>
+      <div style="text-align:center;margin-top:6px;font-size:12px"><a href="javascript:;" onclick="lgSwitch('reset')" style="color:var(--purple)">忘记密码？</a></div>
+    </div>
+
+    <!-- 忘记密码：恢复码重置 -->
+    <div id="lg-pane-reset" style="display:none">
+      <input id="rs-name" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="昵称" maxlength="16">
+      <input id="rs-rec" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="8 位恢复码（注册时给你的）" maxlength="8">
+      <input id="rs-pwd" type="password" class="input" style="width:100%;margin-bottom:6px;box-sizing:border-box" placeholder="新密码（至少 6 位）" maxlength="32">
+      <div id="lg-tip2" style="font-size:11px;color:#e64340;min-height:16px;margin-bottom:8px"></div>
+      <button class="btn primary" style="width:100%" onclick="doReset()">重置密码</button>
+      <div style="text-align:center;margin-top:8px;font-size:12px"><a href="javascript:;" onclick="lgSwitch('pwd')" style="color:var(--purple)">‹ 返回登录</a></div>
+    </div>
+
+    <!-- 注册成功：展示恢复码 -->
+    <div id="lg-pane-rec" style="display:none">
+      <p style="font-size:13px;margin-bottom:10px">请保存恢复码。忘记密码时可用它重置。</p>
+      <div id="rec-code" style="font-size:24px;font-weight:700;letter-spacing:4px;text-align:center;background:var(--bg);border-radius:10px;padding:14px;margin-bottom:10px;color:var(--purple)"></div>
+      <button class="btn primary" style="width:100%" onclick="lgRecDone()">已保存，继续</button>
+    </div>
+
+    <!-- 手机号验证码（备用） -->
+    <div id="lg-pane-phone" style="display:none">
+      <input id="lg-phone" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="手机号" maxlength="11" inputmode="numeric">
+      <div style="display:flex;gap:8px;margin-bottom:6px">
+        <input id="lg-code" class="input" style="flex:1;min-width:0" placeholder="6 位验证码" maxlength="6" inputmode="numeric">
+        <button id="lg-send" class="btn ghost" style="width:118px;flex-shrink:0" onclick="sendLoginCode()">获取验证码</button>
+      </div>
+      <div id="lg-tip-ph" style="font-size:11px;color:#e64340;min-height:16px;margin-bottom:8px"></div>
+      <button class="btn primary" style="width:100%" onclick="doLogin()">登录 / 自动注册</button>
+      <p style="font-size:11px;color:#b6bcc7;margin-top:10px;text-align:center">未注册过的手机号将自动创建新账号</p>
+    </div>
+
+    <div style="text-align:center;margin-top:10px;font-size:12px"><a href="javascript:;" id="lg-sw" onclick="lgSwitch('phone')">用手机号验证码登录 ›</a></div>
+  </div>
+</div>
+
+  <script defer src="/assets/js/core.js"></script>
+  <script defer src="/assets/js/shop-legacy.js"></script>
+  <script defer src="/assets/js/market.js"></script>
+  <script defer src="/assets/js/study-legacy.js"></script>
+  <script defer src="/assets/js/account.js"></script>
+  <script defer src="/assets/js/community-legacy.js"></script>
+  <script defer src="/assets/js/ai-legacy.js"></script>
+  <script defer src="/assets/js/workspace.js"></script>
+</body>
+</html>

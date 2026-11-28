@@ -1,0 +1,296 @@
+/* ================= 首页 ================= */
+function setFilter(el){
+  document.querySelectorAll('#chips .chip').forEach(function(c){c.classList.remove('on');});
+  el.classList.add('on');
+  filter=el.dataset.f;curSort=el.dataset.sort||'latest';curSubj=el.dataset.subj||'';
+  renderHome();
+}
+var marketDelay, marketRequest=0, marketNotes=new Map();
+function debouncedHome(){clearTimeout(marketDelay);marketDelay=setTimeout(renderHome,250);}
+function renderHome(){
+  var kw=document.getElementById('kw').value.trim();
+  var box=document.getElementById('note-list');
+  var count=document.getElementById('market-count');
+  var request=++marketRequest;
+  box.setAttribute('aria-busy','true');
+  count.textContent='';
+  box.innerHTML='<div class="market-empty">正在加载笔记…</div>';
+  return api('/api/notes?'+new URLSearchParams({kw:kw,filter:filter,uid:localStorage.getItem(UID_KEY)||'',sort:curSort,subject:curSubj}))
+  .then(function(d){
+    if(request!==marketRequest)return;
+    notesCache=d.notes||[];
+    notesCache.forEach(function(n){marketNotes.set(n.id,n);});
+    count.textContent=notesCache.length+' 份';
+    if(!notesCache.length){
+      box.innerHTML='<div class="market-empty">'+uiIcon('file')+'<strong>'+(kw||filter!=='all'||curSubj?'没有找到笔记':'市场还没有笔记')+'</strong><span>'+(kw||filter!=='all'||curSubj?'换个关键词，或选择「全部笔记」。':'有整理好的笔记，可以从这里发布。')+'</span></div>';
+      return;
+    }
+    box.innerHTML=notesCache.map(function(n){
+      var thumb=n.images&&n.images[0]?'<img alt="" loading="lazy" src="/up/'+encodeURIComponent(n.images[0])+'">':uiIcon('file');
+      var price=n.type==='sell'?'¥ '+esc(n.price):'可互换';
+      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><strong>'+esc(n.title)+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+'</span></button>';
+    }).join('');
+  }).catch(function(){
+    if(request===marketRequest)box.innerHTML='<div class="market-empty"><strong>笔记没有加载出来</strong><button type="button" class="text-action" data-retry-market>重新加载 '+uiIcon('arrow')+'</button></div>';
+  }).finally(function(){if(request===marketRequest)box.removeAttribute('aria-busy');});
+}
+
+/* ================= 发布 ================= */
+function setType(t){
+  curType=t;
+  document.getElementById('t-sell').classList.toggle('on',t==='sell');
+  document.getElementById('t-swap').classList.toggle('on',t==='swap');
+  document.getElementById('price-box').style.display=(t==='sell')?'block':'none';
+}
+function updateFee(){
+  var p=parseFloat(document.getElementById('p-price').value)||0;
+  document.getElementById('fee-tip').textContent=
+    '平台每笔交易抽成 4%，你实收 '+(Math.round(p*(1-FEE_RATE)*100)/100)+' 元（模拟）';
+}
+var pImages=[];
+function uploadImg(el){
+  if(!requireAccount()){el.value='';return;}
+  var file=el.files[0];el.value='';
+  if(!file)return;
+  if(pImages.length>=3)return toast('最多添加3张图片');
+  if(file.size>5*1024*1024)return toast('图片不能超过5MB');
+  var fd=new FormData();fd.append('f',file);
+  toast('图片上传中…');
+  fetch('/api/upload?uid='+getUid(),{method:'POST',body:fd})
+  .then(function(r){return r.json();}).then(function(d){
+    if(d.error)throw new Error(d.error);
+    pImages.push(d.name);renderImgs();toast('图片已添加');
+  }).catch(function(e){toast('上传失败：'+e.message);});
+}
+function renderImgs(){
+  document.getElementById('img-row').innerHTML=pImages.map(function(n,i){
+    return '<div style="position:relative">'+
+      '<img src="/up/'+n+'" style="width:72px;height:72px;object-fit:cover;border-radius:10px">'+
+      '<span onclick="pImages.splice('+i+',1);renderImgs()" style="position:absolute;top:-6px;right:-6px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:18px;height:18px;font-size:11px;text-align:center;line-height:18px;cursor:pointer">✕</span></div>';
+  }).join('');
+}
+function submitNote(){
+  if(!requireAccount())return;
+  var title=document.getElementById('p-title').value.trim();
+  var content=document.getElementById('p-content').value.trim();
+  var price=parseFloat(document.getElementById('p-price').value);
+  if(!title)return toast('请填写标题');
+  if(!content)return toast('请填写简介');
+  if(curType==='sell'&&(!price||price<=0))return toast('请填写正确价格');
+  var btn=document.getElementById('btn-pub');
+  btn.disabled=true;btn.textContent='发布中…';
+  api('/api/notes',{method:'POST',body:JSON.stringify({
+    uid:getUid(),nickName:getNick(),title:title,content:content,
+    subject:document.getElementById('p-subject').value,
+    grade:document.getElementById('p-grade').value,
+    type:curType,price:curType==='sell'?price:0,images:pImages
+  })}).then(function(){
+    document.getElementById('p-title').value='';
+    document.getElementById('p-content').value='';
+    document.getElementById('p-price').value='';
+    pImages=[];renderImgs();
+    toast('笔记已发布');
+    setTimeout(function(){showPage('page-home');},700);
+  }).catch(function(e){toast(e.message);})
+  .finally(function(){btn.disabled=false;btn.textContent='确认发布';});
+}
+
+/* ================= 详情 ================= */
+function goDetail(id){
+  curNoteId=id;
+  var note=marketNotes.get(id)||notesCache.find(function(n){return n.id===id;});
+  if(!note){
+    return api('/api/notes').then(function(d){
+      (d.notes||[]).forEach(function(n){marketNotes.set(n.id,n);});
+      if(marketNotes.has(id))return goDetail(id);
+      showPage('page-home');toast('笔记不存在或已下架');
+    }).catch(function(){toast('暂时无法打开笔记');});
+  }
+  api('/api/notes/'+encodeURIComponent(id)+'/view',{method:'POST'}).catch(function(){});
+  note.views=(note.views||0)+1;
+
+  var isOwner=note.authorUid===getUid();
+  var owned=meCache&&meCache.owned.indexOf(id)!==-1;
+  var html='';
+  if(note.images&&note.images.length){
+    html+='<div class="d-imgs">'+note.images.map(function(img){
+      return '<img src="/up/'+img+'" onclick="window.open(\'/up/'+img+'\')">';
+    }).join('')+'</div>';
+  }else{
+    var sc=SUBJ_COLOR[note.subject]||SUBJ_COLOR['其他'];
+    html+='<div class="d-banner" style="background:linear-gradient(135deg,'+sc[0]+',#fff);color:'+sc[1]+'">'+
+      '<div style="font-size:22px;font-weight:700">'+esc(note.subject)+'笔记</div>'+
+      '<div style="font-size:12px;opacity:.7;margin-top:4px">'+esc(note.grade)+'适用</div></div>';
+  }
+  html+='<div class="card" style="margin-top:-14px;position:relative">'+
+    '<div><span class="tag '+(note.type==='sell'?'tag-sell':'tag-swap')+'">'+(note.type==='sell'?'出售':'互换')+'</span>'+
+    '<span class="tag tag-gray">'+esc(note.subject)+'·'+esc(note.grade)+'</span></div>'+
+    '<div class="ntitle" style="font-size:18px;margin-top:8px">'+esc(note.title)+'</div>'+
+    '<div class="nmeta" style="margin-top:8px">'+note.time+' · '+note.views+'人看过'+(note.type==='sell'?' · 已售'+note.sold+'份':'')+'</div>'+
+    '<div class="detail-content">'+esc(note.content)+'</div></div>';
+  html+='<div class="card author-card">'+
+    '<div class="avatar2">'+uiIcon('user')+'</div>'+
+    '<div style="flex:1"><div style="font-weight:600">'+esc(note.author)+'</div>'+
+    '<div class="muted">笔记分享者</div></div>'+
+    (isOwner?'':'<button class="wbtn" style="background:#fff;color:var(--brand-d);border:1px solid var(--brand)" onclick="contactAuthor()">联系作者</button>')+
+    '</div>';
+  if(!isOwner)html+='<div class="card" style="display:flex;align-items:center;gap:8px;color:#8a93a0;font-size:13px">'+
+    '<span style="flex:1">遇到违规内容可举报，平台会处理</span>'+
+    '<span class="op" style="color:var(--red)" onclick="openReport(\'note\',\''+note.id+'\',\''+esc(note.title)+'\')">举报</span></div>';
+  if(isOwner)html+='<div class="card" style="background:#e8f8ef;color:var(--brand-d);text-align:center;font-weight:600">这是你发布的笔记'+
+    '<div style="margin-top:8px"><span style="color:var(--red);font-weight:500;font-size:13px" onclick="delNote()">删除这条笔记</span></div></div>';
+  else if(owned){
+    var hasTx=false;
+    if(meCache&&meCache.transactions){for(var k=0;k<meCache.transactions.length;k++){if(meCache.transactions[k].noteId===id){hasTx=true;break;}}}
+    var myPlan=null;
+    if(meCache&&meCache.plans){for(var k2=0;k2<meCache.plans.length;k2++){if(meCache.plans[k2].noteId===id){myPlan=meCache.plans[k2];break;}}}
+    var planHtml='';
+    if(myPlan){
+      planHtml=myPlan.status==='done'
+        ?'<div style="margin-top:8px;font-size:13px">🎉 学习计划已完成，学有所成！</div>'
+        :(myPlan.overdue
+          ?'<div style="margin-top:8px;font-size:13px;color:#e64340;font-weight:600">⏰ AI 督学：该计划已逾期 '+(-myPlan.daysLeft)+' 天，快去打卡！</div>'
+          :'<div style="margin-top:8px;font-size:13px">🎯 学习计划进行中：'+myPlan.passedCount+'/'+(myPlan.goal||3)+'，剩 '+myPlan.daysLeft+' 天</div>')+
+        '<div style="margin-top:6px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewPlan(\''+myPlan.id+'\')">查看计划 / 去打卡 ›</div>';
+    }else{
+      planHtml='<div style="margin-top:8px;color:var(--brand-d);font-weight:600;font-size:13px" onclick="makePlan(\''+id+'\')">制定 7 天学习计划</div>';
+    }
+    html+='<div class="card" style="background:#e8f8ef;color:var(--brand-d);text-align:center;font-weight:600">你已获取这份笔记'+
+      (hasTx?'<div style="margin-top:8px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewNoteTx(\''+id+'\')">查看交易</div>':'')+
+      planHtml+'</div>';
+  }
+  document.getElementById('detail-box').innerHTML=html;
+
+  var bar=document.getElementById('actbar');
+  if(isOwner||owned){bar.style.display='none';}
+  else{
+    bar.style.display='flex';
+    if(note.type==='sell'){
+      bar.innerHTML='<div><span class="price" style="font-size:22px"><small>¥</small>'+note.price+'</span>'+
+        '<div class="muted">模拟支付 · 抽成4%</div></div>'+
+        '<div><button class="bbtn ghost" onclick="contactAuthor()">联系作者</button>'+
+        '<button class="bbtn" onclick="buy()">模拟购买</button></div>';
+    }else{
+      bar.innerHTML='<div><span style="font-size:15px;font-weight:600;color:var(--brand-d)">笔记互换</span>'+
+        '<div class="muted">发一份自己的笔记申请互换</div></div>'+
+        '<div><button class="bbtn ghost" onclick="contactAuthor()">联系作者</button>'+
+        '<button class="bbtn" onclick="startSwap()">发起互换</button></div>';
+    }
+  }
+  showPage('page-detail');
+}
+
+/* ================= 购买 ================= */
+function delNote(){
+  showDialog('删除笔记','删除后不可恢复，确定要删除这条笔记吗？',
+    [{t:'取消',c:'d-cancel'},{t:'删除',c:'d-ok',fn:function(){
+      api('/api/notes/'+curNoteId+'/delete',{method:'POST',body:JSON.stringify({uid:getUid()})})
+      .then(function(){closeDialog();toast('已删除');showPage('page-home');})
+      .catch(function(e){closeDialog();toast(e.message);});
+    }}]);
+}
+function buy(){
+  if(!requireAccount())return;
+  var note=marketNotes.get(curNoteId)||notesCache.find(function(n){return n.id===curNoteId;});
+  if(!note)return;
+  api('/api/notes/'+note.id+'/buy',{method:'POST',
+    body:JSON.stringify({uid:getUid(),nickName:getNick()})})
+  .then(function(r){
+    var fee=r.fee,income=r.income;
+    showDialog('确认支付（模拟）',
+      '订单已生成，请确认支付：\n\n商品：'+note.title+'\n订单金额：¥'+r.amount+
+      '\n平台手续费（4%）：¥'+fee+'\n卖家实收：¥'+income+
+      '\n\n演示版不产生真实扣款，但订单、结算、交付将完整记录在云端，可在「我的-交易记录」查看',
+      [{t:'取消订单',c:'d-cancel',fn:function(){cancelTx(r.tid);}},
+       {t:'确认支付',c:'d-ok',fn:function(){payTx(r.tid,note.id);}}]);
+  }).catch(function(e){toast(e.message);});
+}
+function payTx(tid,noteId){
+  api('/api/transactions/'+tid+'/pay',{method:'POST',
+    body:JSON.stringify({uid:getUid(),nickName:getNick()})})
+  .then(function(){
+    closeDialog();toast('模拟购买已完成');
+    refreshMeThen(function(){openTx(tid);});
+  }).catch(function(e){closeDialog();toast(e.message);});
+}
+function cancelTx(tid){
+  api('/api/transactions/'+tid+'/cancel',{method:'POST',
+    body:JSON.stringify({uid:getUid(),nickName:getNick()})})
+  .then(function(){
+    closeDialog();toast('订单已取消');renderMe();
+  }).catch(function(e){closeDialog();toast(e.message);});
+}
+/* ================= 交易记录 ================= */
+function txRoleTag(t){
+  var m={buyer:'我买的',seller:'我卖的',initiator:'我发起',receiver:'我收到'};
+  return '<span class="tag-role">'+(m[t.role]||'')+'</span>';
+}
+function txStatusTag(t){
+  var m={pending:['tag-warn','待支付'],completed:['tag-ok','已完成'],cancelled:['tag-gray','已取消']};
+  var x=m[t.status]||['tag-gray',t.status];
+  return '<span class="'+x[0]+'">'+x[1]+'</span>';
+}
+function txItem(t){
+  var title=t.type==='buy'?esc(t.noteTitle):('用「'+esc(t.noteTitle)+'」换「'+esc(t.otherTitle)+'」');
+  var amt=t.type==='buy'
+    ?'<span class="tx-amt">¥'+t.amount+'</span>'
+    :'<span class="tx-amt free">以物换物</span>';
+  return '<div class="tx-item" onclick="openTx(\''+t.id+'\')">'+
+    '<div class="tx-top"><span class="tx-title">'+title+'</span>'+amt+'</div>'+
+    '<div class="tx-sub">'+txRoleTag(t)+'<span>与 '+esc(t.peer)+'</span>'+
+      txStatusTag(t)+'<span>'+t.createTime+'</span></div></div>';
+}
+function txFind(tid){
+  if(!meCache||!meCache.transactions)return null;
+  for(var i=0;i<meCache.transactions.length;i++)if(meCache.transactions[i].id===tid)return meCache.transactions[i];
+  return null;
+}
+function viewNoteTx(noteId){
+  if(!meCache||!meCache.transactions)return;
+  for(var i=0;i<meCache.transactions.length;i++){
+    if(meCache.transactions[i].noteId===noteId){openTx(meCache.transactions[i].id);return;}
+  }
+  toast('未找到该笔记的交易记录');
+}
+
+function openTx(tid){
+  var t=txFind(tid);if(!t)return;
+  var summary=t.type==='buy'
+    ? '购买「'+t.noteTitle+'」'+(t.status==='completed'?'已完成并交付':'待支付确认')
+    : '与 '+t.peer+' 的笔记互换'+(t.status==='completed'?'已完成':'');
+  var detail='';
+  detail+='<div class="kv"><span class="k">交易编号</span><span class="v">'+esc(t.id)+'</span></div>';
+  detail+='<div class="kv"><span class="k">类型</span><span class="v">'+(t.type==='buy'?'购买':'互换')+' '+txRoleTag(t)+'</span></div>';
+  if(t.type==='buy'){
+    detail+='<div class="kv"><span class="k">商品</span><span class="v">'+esc(t.noteTitle)+'</span></div>';
+    detail+='<div class="kv"><span class="k">订单金额</span><span class="v">¥'+t.amount+'</span></div>';
+    detail+='<div class="kv"><span class="k">平台手续费(4%)</span><span class="v">¥'+t.fee+'</span></div>';
+    detail+='<div class="kv"><span class="k">'+(t.role==='buyer'?'卖家实收':'你实收')+'</span><span class="v">¥'+t.income+'</span></div>';
+  }else{
+    detail+='<div class="kv"><span class="k">你方笔记</span><span class="v">'+esc(t.noteTitle)+'</span></div>';
+    detail+='<div class="kv"><span class="k">对方笔记</span><span class="v">'+esc(t.otherTitle)+'</span></div>';
+    detail+='<div class="kv"><span class="k">交易性质</span><span class="v">以物换物 · 无金额</span></div>';
+  }
+  detail+='<div class="kv"><span class="k">对方</span><span class="v">'+esc(t.peer)+'</span></div>';
+  detail+='<div class="kv"><span class="k">当前状态</span><span class="v">'+txStatusTag(t)+'</span></div>';
+  // 流程时间线：下单 → 支付/完成（取消则显示取消节点）
+  var step2Name=t.type==='buy'?'支付完成':'互换完成';
+  var step2Time=t.status==='completed'?t.doneTime:'—';
+  var s2dot=t.status==='completed'?'on':'off';
+  var s2cls=t.status==='completed'?'':'pending';
+  var html='<div class="tl">'+
+    '<div class="tl-step"><div class="tl-dot on"></div><div class="tl-body">'+
+      '<div class="tl-name">下单成功</div><div class="tl-time">'+t.createTime+'</div></div></div>'+
+    (t.status==='cancelled'
+      ? '<div class="tl-step"><div class="tl-dot off"></div><div class="tl-body">'+
+        '<div class="tl-name pending">订单已取消</div><div class="tl-time">'+t.doneTime+'</div></div></div>'
+      : '<div class="tl-step"><div class="tl-dot '+s2dot+'"></div><div class="tl-body">'+
+        '<div class="tl-name '+s2cls+'">'+step2Name+'</div><div class="tl-time">'+step2Time+'</div></div></div>')+
+    '</div>';
+  var ops=[{t:'关闭',c:'d-cancel'}];
+  if(t.status==='pending'&&t.role==='buyer'){
+    ops=[{t:'取消订单',c:'d-cancel',fn:function(){cancelTx(t.id);}},
+         {t:'去支付',c:'d-ok',fn:function(){payTx(t.id,t.noteId);}}];
+  }
+  showDialog('交易详情',summary,ops,detail);
+}

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+sms.conf
+storage/*
+!storage/data.example.json
