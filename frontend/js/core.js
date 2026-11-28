@@ -15,17 +15,31 @@ var lgTimer=null, lgPending=null, lgOldUid='', pendingOldUid='';
 function lgTip(t){document.getElementById('lg-tip').textContent=t||'';}
 function lgTipPh(t){document.getElementById('lg-tip-ph').textContent=t||'';}
 function lgTip2(t){document.getElementById('lg-tip2').textContent=t||'';}
+var authResize=null;
 function lgSwitch(m){
-  var ps=['pwd','reset','rec','phone'];
-  for(var i=0;i<ps.length;i++)document.getElementById('lg-pane-'+ps[i]).style.display=(ps[i]===m)?'block':'none';
-  document.getElementById('lg-sw').textContent=(m==='phone')?'‹ 用账号密码登录':'用手机号验证码登录 ›';
+  var overlay=document.getElementById('login-mask');
+  var panes=overlay.querySelector('.auth-panes');
+  var start=panes.getBoundingClientRect().height;
+  if(authResize)authResize.cancel();
+  panes.querySelectorAll('.auth-pane').forEach(function(pane){pane.hidden=pane.id!=='lg-pane-'+m;});
+  var toggle=document.getElementById('lg-sw');
+  toggle.textContent=(m==='phone')?'‹ 用账号密码登录':'用手机号验证码登录 ›';
+  toggle.onclick=function(){lgSwitch(m==='phone'?'pwd':'phone');};
   lgTip('');lgTipPh('');lgTip2('');
+  if(overlay.classList.contains('on')){
+    var end=panes.getBoundingClientRect().height;
+    if(!reducedMotion.matches&&start!==end&&panes.animate){
+      authResize=panes.animate([{height:start+'px',overflow:'clip'},{height:end+'px',overflow:'clip'}],{duration:290,easing:'cubic-bezier(.22,1,.36,1)'});
+    }
+    var target=panes.querySelector('.auth-pane:not([hidden]) input,.auth-pane:not([hidden]) button');
+    if(target)target.focus({preventScroll:true});
+  }
 }
 function _lgAfterLogin(r,isNew){
   var old=lgOldUid;
   localStorage.setItem(UID_KEY,r.uid);
   if(r.nickName)setNick(r.nickName);
-  document.getElementById('login-mask').style.display='none';
+  setOverlay('login-mask',false);
   updateAccountLabel();
   toast(isNew?'账号已创建':'已登录');
   if(old&&old.indexOf('u')===0&&old!==r.uid){
@@ -93,7 +107,7 @@ function doLogin(){
   var old=localStorage.getItem(UID_KEY);old=(old&&old.indexOf('u')===0)?old:'';
   lgOldUid=old;
   var after=function(x){
-    document.getElementById('login-mask').style.display='none';
+    setOverlay('login-mask',false);
     toast(x.bound?'绑定成功，历史数据已保留':(x.isNew?'账号创建成功，欢迎加入！':'欢迎回来！'));
     refreshMeThen(function(){renderHome();});
   };
@@ -120,8 +134,8 @@ function ensureLogin(){
   if(u&&u.indexOf('u')===0)pendingOldUid=u;   // ★ 暂存旧本机账号：登录/注册成功后自动合并数据
   if(u){localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);}  // 清掉旧模拟账号
   lgSwitch('pwd');
-  document.getElementById('login-mask').style.display='flex';
-  document.getElementById('lg-name').focus();
+  setOverlay('login-mask',true);
+  document.getElementById('lg-name').focus({preventScroll:true});
 }
 
 /* ================= 云端 API ================= */
@@ -150,19 +164,27 @@ function subjThumb(s){
 }
 
 /* ================= 页面切换 ================= */
-function showPage(id, syncHash){
+var visualRouteReady=false;
+function showPage(id, syncHash, focusMain){
   var view=document.getElementById(id);
   if(!view||!view.classList.contains('page'))return;
-  document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('on',p===view);});
-  if(typeof updateView==='function')updateView(id,syncHash);
-  window.scrollTo(0,0);
-  if(id==='page-home')renderHome();
-  if(id==='page-me')renderMe();
-  if(id==='page-msg')renderMsgPage();
-  if(id==='page-users')renderUsers();
-  if(id==='page-tutor')loadTutor();
-  if(id==='page-groups')loadGroups();
-  if(id==='page-shop'){renderShop();renderOrders();}
-  if(id!=='page-chat')clearInterval(chatTimer);
+  finishVisualChange();
+  var alreadyActive=view.classList.contains('on');
+  function commit(){
+    document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('on',p===view);});
+    if(typeof updateView==='function')updateView(id,syncHash);
+    if(!alreadyActive)window.scrollTo(0,0);
+    if(focusMain)document.getElementById('main-content').focus({preventScroll:true});
+    if(id==='page-home')renderHome();
+    if(id==='page-me')renderMe();
+    if(id==='page-msg')renderMsgPage();
+    if(id==='page-users')renderUsers();
+    if(id==='page-tutor')loadTutor();
+    if(id==='page-groups')loadGroups();
+    if(id==='page-shop'){renderShop();renderOrders();}
+    if(id!=='page-chat')clearInterval(chatTimer);
+  }
+  if(!alreadyActive&&(syncHash!==false||visualRouteReady))changeWithMotion('route',commit);
+  else commit();
 }
 function goTab(el){showPage(el.dataset.p);}

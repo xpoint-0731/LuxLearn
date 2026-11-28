@@ -2,6 +2,7 @@
 function setFilter(el){
   document.querySelectorAll('#chips .chip').forEach(function(c){c.classList.remove('on');});
   el.classList.add('on');
+  document.querySelectorAll('#chips .chip').forEach(function(c){c.setAttribute('aria-pressed',String(c===el));});
   filter=el.dataset.f;curSort=el.dataset.sort||'latest';curSubj=el.dataset.subj||'';
   renderHome();
 }
@@ -12,9 +13,9 @@ function renderHome(){
   var box=document.getElementById('note-list');
   var count=document.getElementById('market-count');
   var request=++marketRequest;
+  prepareMobileMarket(!kw&&filter==='all'&&!curSubj&&curSort==='latest');
   box.setAttribute('aria-busy','true');
-  count.textContent='';
-  box.innerHTML='<div class="market-empty">正在加载笔记…</div>';
+  if(!box.firstElementChild)box.innerHTML='<div class="market-empty">正在加载笔记…</div>';
   return api('/api/notes?'+new URLSearchParams({kw:kw,filter:filter,uid:localStorage.getItem(UID_KEY)||'',sort:curSort,subject:curSubj}))
   .then(function(d){
     if(request!==marketRequest)return;
@@ -22,30 +23,34 @@ function renderHome(){
     notesCache.forEach(function(n){marketNotes.set(n.id,n);});
     count.textContent=notesCache.length+' 份';
     if(!notesCache.length){
-      box.innerHTML='<div class="market-empty">'+uiIcon('file')+'<strong>'+(kw||filter!=='all'||curSubj?'没有找到笔记':'市场还没有笔记')+'</strong><span>'+(kw||filter!=='all'||curSubj?'换个关键词，或选择「全部笔记」。':'有整理好的笔记，可以从这里发布。')+'</span></div>';
+      box.innerHTML='<div class="market-empty">'+uiIcon('file')+'<strong>'+(kw||filter!=='all'||curSubj?'没有找到笔记':'还没有人发布笔记')+'</strong><span>'+(kw||filter!=='all'||curSubj?'换个关键词，或选择「全部笔记」。':'有想分享的笔记？点「发布笔记」。')+'</span></div>';
       return;
     }
     box.innerHTML=notesCache.map(function(n){
-      var thumb=n.images&&n.images[0]?'<img alt="" loading="lazy" src="/up/'+encodeURIComponent(n.images[0])+'">':uiIcon('file');
+      var thumb=n.images&&n.images[0]?'<img alt="" loading="lazy" src="/up/'+encodeURIComponent(n.images[0])+'">':uiIcon('file')+'<span class="row-cover-subject">'+esc(n.subject||'笔记')+'</span>';
       var price=n.type==='sell'?'¥ '+esc(n.price):'可互换';
-      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><strong>'+esc(n.title)+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+'</span></button>';
+      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><span class="row-kind">'+(n.type==='sell'?'出售':'互换')+'</span><strong>'+esc(n.title)+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+'</span></button>';
     }).join('');
   }).catch(function(){
-    if(request===marketRequest)box.innerHTML='<div class="market-empty"><strong>笔记没有加载出来</strong><button type="button" class="text-action" data-retry-market>重新加载 '+uiIcon('arrow')+'</button></div>';
+    if(request===marketRequest)box.innerHTML='<div class="market-empty"><strong>笔记加载失败</strong><button type="button" class="text-action" data-retry-market>重新加载 '+uiIcon('arrow')+'</button></div>';
   }).finally(function(){if(request===marketRequest)box.removeAttribute('aria-busy');});
 }
 
 /* ================= 发布 ================= */
 function setType(t){
   curType=t;
-  document.getElementById('t-sell').classList.toggle('on',t==='sell');
-  document.getElementById('t-swap').classList.toggle('on',t==='swap');
-  document.getElementById('price-box').style.display=(t==='sell')?'block':'none';
+  var sell=t==='sell';
+  var sellBtn=document.getElementById('t-sell'),swapBtn=document.getElementById('t-swap');
+  sellBtn.classList.toggle('on',sell);swapBtn.classList.toggle('on',!sell);
+  sellBtn.setAttribute('aria-pressed',String(sell));swapBtn.setAttribute('aria-pressed',String(!sell));
+  sellBtn.parentElement.dataset.type=t;
+  var price=document.getElementById('price-box');
+  price.classList.toggle('is-collapsed',!sell);price.inert=!sell;
 }
 function updateFee(){
   var p=parseFloat(document.getElementById('p-price').value)||0;
   document.getElementById('fee-tip').textContent=
-    '平台每笔交易抽成 4%，你实收 '+(Math.round(p*(1-FEE_RATE)*100)/100)+' 元（模拟）';
+    '模拟到账：'+(Math.round(p*(1-FEE_RATE)*100)/100)+' 元（已扣 4% 手续费）';
 }
 var pImages=[];
 function uploadImg(el){
@@ -132,12 +137,12 @@ function goDetail(id){
     '<div class="avatar2">'+uiIcon('user')+'</div>'+
     '<div style="flex:1"><div style="font-weight:600">'+esc(note.author)+'</div>'+
     '<div class="muted">笔记分享者</div></div>'+
-    (isOwner?'':'<button class="wbtn" style="background:#fff;color:var(--brand-d);border:1px solid var(--brand)" onclick="contactAuthor()">联系作者</button>')+
+    (isOwner?'':'<button class="wbtn contact-button" onclick="contactAuthor()">联系作者</button>')+
     '</div>';
-  if(!isOwner)html+='<div class="card" style="display:flex;align-items:center;gap:8px;color:#8a93a0;font-size:13px">'+
+  if(!isOwner)html+='<div class="card" style="display:flex;align-items:center;gap:8px;color:var(--sub);font-size:14px">'+
     '<span style="flex:1">遇到违规内容可举报，平台会处理</span>'+
     '<span class="op" style="color:var(--red)" onclick="openReport(\'note\',\''+note.id+'\',\''+esc(note.title)+'\')">举报</span></div>';
-  if(isOwner)html+='<div class="card" style="background:#e8f8ef;color:var(--brand-d);text-align:center;font-weight:600">这是你发布的笔记'+
+  if(isOwner)html+='<div class="card note-status">这是你发布的笔记'+
     '<div style="margin-top:8px"><span style="color:var(--red);font-weight:500;font-size:13px" onclick="delNote()">删除这条笔记</span></div></div>';
   else if(owned){
     var hasTx=false;
@@ -149,13 +154,13 @@ function goDetail(id){
       planHtml=myPlan.status==='done'
         ?'<div style="margin-top:8px;font-size:13px">🎉 学习计划已完成，学有所成！</div>'
         :(myPlan.overdue
-          ?'<div style="margin-top:8px;font-size:13px;color:#e64340;font-weight:600">⏰ AI 督学：该计划已逾期 '+(-myPlan.daysLeft)+' 天，快去打卡！</div>'
+          ?'<div style="margin-top:8px;font-size:13px;color:var(--red);font-weight:600">⏰ AI 督学：该计划已逾期 '+(-myPlan.daysLeft)+' 天，快去打卡！</div>'
           :'<div style="margin-top:8px;font-size:13px">🎯 学习计划进行中：'+myPlan.passedCount+'/'+(myPlan.goal||3)+'，剩 '+myPlan.daysLeft+' 天</div>')+
         '<div style="margin-top:6px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewPlan(\''+myPlan.id+'\')">查看计划 / 去打卡 ›</div>';
     }else{
       planHtml='<div style="margin-top:8px;color:var(--brand-d);font-weight:600;font-size:13px" onclick="makePlan(\''+id+'\')">制定 7 天学习计划</div>';
     }
-    html+='<div class="card" style="background:#e8f8ef;color:var(--brand-d);text-align:center;font-weight:600">你已获取这份笔记'+
+    html+='<div class="card note-status">你已获取这份笔记'+
       (hasTx?'<div style="margin-top:8px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewNoteTx(\''+id+'\')">查看交易</div>':'')+
       planHtml+'</div>';
   }

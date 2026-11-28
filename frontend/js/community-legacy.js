@@ -271,6 +271,7 @@ function refreshBadge(){
       b.style.display='inline-block';b.textContent=d.unreadTotal;
       if(d.unreadTotal>lastUnread)toast('💬 收到 '+(d.unreadTotal-lastUnread)+' 条新消息');
     }else if(b)b.style.display='none';
+    updateMobileBadge(d.unreadTotal);
     lastUnread=d.unreadTotal;
     renderMsgTip(d.unreadTotal);
   }).catch(function(){});

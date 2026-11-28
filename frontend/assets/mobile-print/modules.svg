@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" fill="none">
+  <defs>
+    <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1" fill="#5c977c"/></pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><path d="M0 0v5" stroke="#679d80" stroke-width="1.8"/></pattern>
+  </defs>
+  <view id="archive" viewBox="0 0 100 100"/>
+  <view id="practice" viewBox="100 0 100 100"/>
+  <view id="market" viewBox="200 0 100 100"/>
+  <g>
+    <path d="M5 100 64 0h36v100z" fill="#699878" opacity=".18"/>
+    <circle cx="76" cy="42" r="21" fill="#d18460" opacity=".83"/>
+    <path d="m21 48 34-20 35 20-35 20z" fill="#729e7c"/>
+    <path d="m21 56 34 19 35-20v7L55 83 21 63z" fill="#aac780"/>
+    <path d="m21 68 34 20 35-20v7L55 95 21 75z" fill="#51816a"/>
+    <path d="M61 80h39v20H50z" fill="url(#dots)"/>
+    <path d="M14 30h13v9H9zM38 14h11v7H34z" fill="#a9c785"/>
+  </g>
+  <g transform="translate(100)">
+    <path d="M8 100 76 0h24v100z" fill="#699878" opacity=".18"/>
+    <path d="M43 11h57v27H26z" fill="url(#hatch)"/>
+    <path d="M14 80 55 17l40 63Z" fill="#6b9e79"/>
+    <path d="M34 80 68 27l32 50v3z" fill="#aaca80"/>
+    <circle cx="73" cy="54" r="10" fill="#d58a62"/>
+    <path d="M20 79h80v21H7z" fill="url(#dots)" opacity=".87"/>
+    <path d="M23 46v12m-6-6h12" stroke="#b0c886" stroke-width="2"/>
+  </g>
+  <g transform="translate(200)">
+    <path d="M0 100 65 0h35v100z" fill="#709d76" opacity=".22"/>
+    <path d="M73 0h27v53H41z" fill="url(#dots)"/>
+    <path d="M56 65h44v35H33z" fill="#59846b"/>
+    <path d="M28 31h14v56H28zm19 9h13v47H47zm19-14h14v61H66z" fill="#a7c47e"/>
+    <path d="M66 26h14v13H66zM28 31h14v10H28zm19 9h13v8H47z" fill="#d18460"/>
+    <path d="M15 13h21v19H5z" fill="url(#hatch)"/>
+  </g>
+</svg>

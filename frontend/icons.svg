@@ -13,4 +13,9 @@
   <symbol id="layers" viewBox="0 0 24 24"><path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5M3 17l9 5 9-5"/></symbol>
   <symbol id="moon" viewBox="0 0 24 24"><path d="M20 15.5A8.7 8.7 0 0 1 8.5 4a8.6 8.6 0 1 0 11.5 11.5Z"/></symbol>
   <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 5.5C9.3 3.6 6.2 3 3 4.2v14.3c3.1-1.1 6.3-.6 9 1.5 2.7-2.1 5.9-2.6 9-1.5V4.2c-3.2-1.2-6.3-.6-9 1.3zm0 0V20"/></symbol>
+  <symbol id="trend" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 7-8m-6 0h6v6"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m1-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="chevron-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
 </svg>

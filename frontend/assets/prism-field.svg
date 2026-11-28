@@ -1,18 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 364" fill="none">
-  <defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" stroke="#4da598" stroke-opacity=".25" stroke-width="1"/></pattern><pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#cefff0" opacity=".5"/></pattern></defs>
-  <path fill="#006760" d="M0 0h480v364H0z"/><path fill="url(#grid)" d="M0 0h480v364H0z"/>
-  <path d="M236-46 563 123v241H107Z" fill="#084e4b"/>
-  <path d="M73 334 348 45h132v21L194 364H73Z" fill="#087c70"/>
-  <path d="M335 0h145v364h-88Z" fill="url(#dots)" opacity=".71"/>
-  <path d="M0 189h480M259 0v364M0 318h480M440 0v364" stroke="#94d2bf" stroke-opacity=".44" stroke-dasharray="3 6"/>
-  <circle cx="260" cy="189" r="119" stroke="#88cbba" stroke-opacity=".45"/>
-  <circle cx="260" cy="189" r="145" stroke="#88cbba" stroke-opacity=".25"/>
-  <path d="M240 65 359 286H121Z" fill="#0a4e4b" fill-opacity=".62" stroke="#e5f2df" stroke-width="3"/>
-  <path d="M240 65 359 286H121Z" fill="url(#dots)" opacity=".42"/>
-  <path d="M0 189h305" stroke="#edffe4" stroke-width="4"/><path d="M303 189 488 122m-185 67 185 67" stroke="#baf148" stroke-width="4"/>
-  <path d="M303 189 488 149m-185 40 185 40" stroke="#a5dfad" stroke-opacity=".55" stroke-width="1"/>
-  <circle cx="303" cy="189" r="8" fill="#baf148"/><circle cx="303" cy="189" r="2.5" fill="#084e4b"/>
-  <path d="M26 55V24h31m366 290h31v-31M55 299v23h23" stroke="#aff0d6" stroke-width="1.2"/>
-  <path d="M45 338h114m-114-5v10m19-10v10m19-10v10m19-10v10m19-10v10m19-10v10m19-10v10" stroke="#ceeee0" opacity=".65"/>
-  <path d="M443 31h11m-5-6v12" stroke="#c8f963" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 360" fill="none">
+  <defs>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" stroke="#90bea5" stroke-opacity=".19"/></pattern>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#c0ddb0" opacity=".58"/></pattern>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(43)"><path d="M0 0V7" stroke="#e6d9a6" stroke-opacity=".72" stroke-width="2"/></pattern>
+    <linearGradient id="coral" x1="63" y1="44" x2="117" y2="115" gradientUnits="userSpaceOnUse"><stop stop-color="#f7d693"/><stop offset="1" stop-color="#bd614d"/></linearGradient>
+    <linearGradient id="mint" x1="365" y1="232" x2="498" y2="376" gradientUnits="userSpaceOnUse"><stop stop-color="#92b79b"/><stop offset="1" stop-color="#337e68"/></linearGradient>
+    <path id="prism" d="M250 74.3449007383 372 285.6550992617H128Z"/>
+    <path id="spark" d="M0-12 2.8-2.8 12 0 2.8 2.8 0 12-2.8 2.8-12 0-2.8-2.8Z"/>
+    <clipPath id="panel"><path d="M0 0h540v360H0z"/></clipPath>
+  </defs>
+  <g clip-path="url(#panel)">
+    <path fill="#15372f" d="M0 0h540v360H0z"/>
+    <path fill="#075a51" d="M0 0h327L63 360H0z"/>
+    <path fill="#217469" d="M168 360 431 0h63L231 360z"/>
+    <path fill="#2f6552" d="M408 360 540 179v181z"/>
+    <path fill="url(#grid)" d="M0 0h540v360H0z"/>
+
+    <!-- 大形状先搭骨架，再用曲线串起边缘的碎片。 -->
+    <path d="M354 0h47l-91 125h-47z" fill="#beddad" opacity=".16"/>
+    <path d="M369-22v111m11-111V72m11-94v80m11-80v67m11-67v54" stroke="#e4e9bc" stroke-width="5" opacity=".24"/>
+    <path d="M385 7h106l-22 30h-80l-11-13z" fill="#cd7f59" opacity=".65"/>
+    <path d="M360 0h145v102H288zM379 360l78-107h83v107z" fill="url(#dots)" opacity=".75"/>
+    <circle cx="89" cy="78" r="28" fill="url(#coral)" opacity=".89"/>
+    <circle cx="83" cy="84" r="35" stroke="#e1dcb0" stroke-opacity=".55"/>
+    <circle cx="139" cy="113" r="11" fill="#9fcbb1" opacity=".70"/>
+    <circle cx="454" cy="343" r="82" fill="url(#mint)" opacity=".43"/>
+    <circle cx="454" cy="343" r="63" stroke="#dddca6" stroke-width="2" stroke-dasharray="4 6" opacity=".5"/>
+    <path d="M-30 139C100 22 230 17 558 101M-14 323C76 235 150 343 256 325 373 305 465 221 558 308" stroke="#e2ecd0" stroke-opacity=".41" stroke-width="1.3"/>
+    <path d="M-33 300C64 211 127 316 239 300M434 142c33-20 68-30 109-28" stroke="#dcaa77" stroke-opacity=".58" stroke-width="1.3"/>
+    <path d="M28 360 91 274h18l-63 86z" fill="#a44730"/>
+    <path d="m46 360 63-86h7l-63 86z" fill="#d17a55"/>
+    <path d="M0 305h62l-16 21H0zM469 38h57l-12 16h-57z" fill="url(#hatch)"/>
+    <path d="m85 238 17 17-17 17-17-17zM103 260l17 17-17 17-17-17zM65 259l10 10-10 10-10-10z" fill="#acc1a2" opacity=".34"/>
+    <path d="m153 51 21 36h-42zM430 268l22 38h-44z" stroke="#c6d7a8" stroke-width="1.2" stroke-opacity=".63"/>
+    <use href="#spark" transform="translate(463 76)" fill="#ead494"/>
+    <use href="#spark" transform="translate(487 94) scale(.54)" fill="#a7c9af"/>
+    <use href="#spark" transform="translate(146 309) scale(.65)" fill="#e4b182"/>
+    <path d="M374 312h46m-46 8h24M34 218h23m-15-8v16" stroke="#a9ceb0" stroke-opacity=".63"/>
+    <circle cx="374" cy="312" r="2.1" fill="#dcaa77"/><circle cx="420" cy="312" r="2.1" fill="#dcaa77"/>
+
+    <!-- 边长 244，高为 122√3；光从腰的中点折出，上下对称。 -->
+    <path d="M24 55V27h28m433 306h31v-30M250 0v360" stroke="#9bd1b9" stroke-opacity=".35" stroke-dasharray="4 6"/>
+    <circle cx="250" cy="180" r="107" stroke="#a1cbad" stroke-opacity=".53"/>
+    <circle cx="250" cy="180" r="134" stroke="#a1cbad" stroke-opacity=".3"/>
+    <use href="#prism" fill="#173e32" fill-opacity=".89" stroke="#eff2d9" stroke-width="3"/>
+    <use href="#prism" fill="url(#dots)" opacity=".45"/>
+    <path d="M0 180h311" stroke="#eff2d9" stroke-width="4"/>
+    <path d="M311 180 545 99M311 180l234 81" stroke="#d1ed7c" stroke-width="4"/>
+    <path d="M311 180 545 135M311 180l234 45" stroke="#c1e3aa" stroke-opacity=".56"/>
+    <circle cx="311" cy="180" r="7" fill="#d1ed7c"/><circle cx="311" cy="180" r="2.5" fill="#15372f"/>
+  </g>
 </svg>

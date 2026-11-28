@@ -1,0 +1,7 @@
+*.sh text eol=lf
+*.cmd text eol=crlf
+# 静态文件 URL 使用内容哈希，检出时固定换行。
+frontend/**/*.html text eol=lf
+frontend/**/*.css text eol=lf
+frontend/**/*.js text eol=lf
+frontend/**/*.svg text eol=lf
