@@ -41,6 +41,7 @@ function _lgAfterLogin(r,isNew){
   if(r.nickName)setNick(r.nickName);
   setOverlay('login-mask',false);
   updateAccountLabel();
+  if(document.getElementById('page-workspace').classList.contains('on'))loadStudyLight();
   toast(isNew?'账号已创建':'已登录');
   if(old&&old.indexOf('u')===0&&old!==r.uid){
     api('/api/auth/merge',{method:'POST',body:JSON.stringify({old:old,new:r.uid})})
@@ -149,8 +150,7 @@ function api(path,opt){
   });
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-var FEE_RATE=0.04, filter='all', curType='sell', curNoteId=null, notesCache=[], meCache=null;
-var curSort='latest', curSubj='';
+var FEE_RATE=0.04, curType='sell', curNoteId=null, notesCache=[], meCache=null;
 var SUBJ_ICON={'数学':'📐','英语':'🔤','计算机':'💻','物理':'🧲','化学':'🧪','经济':'📊','管理':'📁','其他':'📒'};
 function subjIcon(s){return SUBJ_ICON[s]||'📒';}
 var SUBJ_COLOR={'数学':['#e8f0fe','#2563eb'],'英语':['#fff2e8','#d46b08'],'计算机':['#e8f8ef','#06ad56'],
@@ -170,12 +170,16 @@ function showPage(id, syncHash, focusMain){
   if(!view||!view.classList.contains('page'))return;
   finishVisualChange();
   var alreadyActive=view.classList.contains('on');
-  function commit(){
-    document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('on',p===view);});
+  function commit(fallback){
+    document.querySelectorAll('.page').forEach(function(p){
+      p.classList.toggle('on',p===view);
+      if(!alreadyActive)p.classList.toggle('route-fallback',p===view&&fallback===true);
+    });
     if(typeof updateView==='function')updateView(id,syncHash);
     if(!alreadyActive)window.scrollTo(0,0);
     if(focusMain)document.getElementById('main-content').focus({preventScroll:true});
-    if(id==='page-home')renderHome();
+    if(id==='page-workspace')loadStudyLight();
+    if(id==='page-home')renderHome({entering:!alreadyActive});
     if(id==='page-me')renderMe();
     if(id==='page-msg')renderMsgPage();
     if(id==='page-users')renderUsers();

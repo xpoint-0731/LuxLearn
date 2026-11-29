@@ -11,8 +11,9 @@ function finishVisualChange(){
 }
 function changeWithMotion(kind,update,origin){
   finishVisualChange();
-  if(reducedMotion.matches||typeof document.startViewTransition!=='function'){
-    update();return;
+  if(reducedMotion.matches){update();return;}
+  if(typeof document.startViewTransition!=='function'){
+    update(kind==='route');return;
   }
   var root=document.documentElement;
   var rect=origin&&origin.getBoundingClientRect();

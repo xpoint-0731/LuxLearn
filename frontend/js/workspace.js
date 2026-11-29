@@ -71,18 +71,10 @@ document.addEventListener('click',function(e){
 });
 window.addEventListener('hashchange',readRoute);
 mobileLayout.addEventListener('change',function(){
-  if(!mobileLayout.matches&&curSort==='hot'){
-    var all=document.querySelector('#chips .chip');
-    if(document.getElementById('page-home').classList.contains('on'))setFilter(all);
-    else{
-      curSort='latest';
-      document.querySelectorAll('#chips .chip').forEach(function(c){c.classList.toggle('on',c===all);c.setAttribute('aria-pressed',String(c===all));});
-    }
-  }
   if(!location.hash)readRoute();else if(document.getElementById('page-home').classList.contains('on'))renderHome();
 });
 document.addEventListener('keydown',function(e){
-  if(document.getElementById('entry-dialog').open)return;
+  if(document.getElementById('entry-dialog').open||mobileFilterSheet.open)return;
   var overlay=document.querySelector('#login-mask.on')||document.querySelector('#mask.on');
   if(!overlay)return;
   if(e.key==='Tab')keepOverlayFocus(e,overlay);

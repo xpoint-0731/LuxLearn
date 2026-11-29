@@ -56,5 +56,9 @@ else
     printf '依赖检查通过，跳过下载。\n'
 fi
 
-printf '知光正在启动。默认地址：http://127.0.0.1:3000/（如已设置 HOST 或 PORT，以服务日志为准）。\n'
-exec "$venv_python" -u main.py
+# 双击或无参数运行时自动打开浏览器。部署时可传入 --no-open。
+if (( $# == 0 )); then
+    set -- --open-browser
+fi
+printf '知光正在启动，访问地址以服务日志为准。\n'
+exec "$venv_python" -u main.py "$@"

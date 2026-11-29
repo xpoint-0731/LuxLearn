@@ -1,29 +1,27 @@
 /* ================= 首页 ================= */
-function setFilter(el){
-  document.querySelectorAll('#chips .chip').forEach(function(c){c.classList.remove('on');});
-  el.classList.add('on');
-  document.querySelectorAll('#chips .chip').forEach(function(c){c.setAttribute('aria-pressed',String(c===el));});
-  filter=el.dataset.f;curSort=el.dataset.sort||'latest';curSubj=el.dataset.subj||'';
-  renderHome();
-}
 var marketDelay, marketRequest=0, marketNotes=new Map();
 function debouncedHome(){clearTimeout(marketDelay);marketDelay=setTimeout(renderHome,250);}
-function renderHome(){
+function renderHome({entering=false}={}){
   var kw=document.getElementById('kw').value.trim();
   var box=document.getElementById('note-list');
   var count=document.getElementById('market-count');
   var request=++marketRequest;
-  prepareMobileMarket(!kw&&filter==='all'&&!curSubj&&curSort==='latest');
+  var options=marketOptions;
+  var hasCriteria=Boolean(kw||options.grade||options.track||options.subject||options.filter);
+  prepareMarketHighlights(!hasCriteria&&options.sort==='hot');
+  // 导航只播切页动效；停在市场页搜索、筛选时再播结果动效。
+  box.classList.toggle('animate-results',!entering);
   box.setAttribute('aria-busy','true');
   if(!box.firstElementChild)box.innerHTML='<div class="market-empty">正在加载笔记…</div>';
-  return api('/api/notes?'+new URLSearchParams({kw:kw,filter:filter,uid:localStorage.getItem(UID_KEY)||'',sort:curSort,subject:curSubj}))
+  return api('/api/notes?'+new URLSearchParams({kw:kw,filter:options.filter||'all',sort:options.sort||'latest',subject:options.subject,grade:options.grade,track:options.track}))
   .then(function(d){
     if(request!==marketRequest)return;
     notesCache=d.notes||[];
+    rememberMarketNoteOptions(notesCache);
     notesCache.forEach(function(n){marketNotes.set(n.id,n);});
     count.textContent=notesCache.length+' 份';
     if(!notesCache.length){
-      box.innerHTML='<div class="market-empty">'+uiIcon('file')+'<strong>'+(kw||filter!=='all'||curSubj?'没有找到笔记':'还没有人发布笔记')+'</strong><span>'+(kw||filter!=='all'||curSubj?'换个关键词，或选择「全部笔记」。':'有想分享的笔记？点「发布笔记」。')+'</span></div>';
+      box.innerHTML='<div class="market-empty">'+uiIcon('file')+'<strong>'+(hasCriteria?'没有找到笔记':'还没有人发布笔记')+'</strong><span>'+(hasCriteria?'换个关键词，或清除筛选条件。':'有想分享的笔记？点「发布笔记」。')+'</span></div>';
       return;
     }
     box.innerHTML=notesCache.map(function(n){
@@ -35,6 +33,127 @@ function renderHome(){
     if(request===marketRequest)box.innerHTML='<div class="market-empty"><strong>笔记加载失败</strong><button type="button" class="text-action" data-retry-market>重新加载 '+uiIcon('arrow')+'</button></div>';
   }).finally(function(){if(request===marketRequest)box.removeAttribute('aria-busy');});
 }
+
+let mobileMarketRequest=0;
+function prepareMarketHighlights(isDefault){
+  const extras=document.getElementById('mobile-market-extras');
+  const ranking=document.getElementById('mobile-ranking');
+  const featured=document.getElementById('mobile-featured');
+  const list=document.getElementById('mobile-ranking-list');
+  const request=++mobileMarketRequest;
+  const show=isDefault;
+  extras.hidden=!show;
+  if(!show)return;
+
+  api('/api/hot-notes?limit=5').then(function(data){
+    if(request!==mobileMarketRequest)return;
+    const notes=data.notes||[];
+    const first=notes[0];
+    ranking.hidden=notes.length<2;
+    featured.innerHTML=first?'<button type="button" class="mobile-feature" data-note="'+encodeURIComponent(first.id)+'">'+
+      '<span class="mobile-feature-kicker">当前最热</span><strong>'+esc(first.title)+'</strong><span class="mobile-feature-course">'+
+      esc(first.subject||'笔记')+' · '+(first.type==='swap'?'可互换':'出售')+'</span>'+uiIcon('arrow')+'</button>':'';
+    list.innerHTML=notes.slice(0,3).map(function(note,i){
+      return '<li><button type="button" data-note="'+encodeURIComponent(note.id)+'"><span class="mobile-rank-number" aria-hidden="true">'+(i+1)+
+        '</span><span class="mobile-rank-title">'+esc(note.title)+'</span><span class="mobile-rank-heat" aria-label="热度 '+esc(note.heat)+'">'+
+        esc(note.heat)+'</span></button></li>';
+    }).join('');
+  }).catch(function(){
+    if(request!==mobileMarketRequest)return;
+    ranking.hidden=true;featured.replaceChildren();list.replaceChildren();
+  });
+}
+
+/* 手机和桌面共用筛选状态与表单。 */
+const marketDefaults={sort:'hot',track:'',grade:'',subject:'',filter:''};
+let marketOptions={...marketDefaults};
+const mobileFilterSheet=document.getElementById('mobile-filter-sheet');
+const mobileFilterForm=document.getElementById('mobile-filter-form');
+const mobileFilterTrigger=document.getElementById('mobile-filter-trigger');
+const mobileActiveFilters=document.getElementById('mobile-active-filters');
+const optionsFromSelect=id=>new Map([...document.getElementById(id).options].filter(o=>o.value).map(o=>[o.value,o.textContent]));
+const marketFilterValues={
+  sort:new Map([['hot','热门'],['latest','时间']]),
+  track:optionsFromSelect('p-track'),
+  grade:optionsFromSelect('p-grade'),
+  filter:new Map([['sell','出售'],['swap','可互换']]),
+  subject:optionsFromSelect('p-subject')
+};
+function rememberMarketNoteOptions(notes){
+  for(const note of notes)for(const key of ['grade','subject']){
+    const value=note[key];
+    if(typeof value==='string'&&value.trim())marketFilterValues[key].set(value,value);
+  }
+}
+function syncMobileFilterTags(){
+  const tags=[];
+  for(const key of ['sort','track','grade','subject','filter']){
+    const value=marketOptions[key];
+    if(!value)continue;
+    const title=marketFilterValues[key].get(value)||value;
+    const tag=document.createElement('button');
+    tag.type='button';tag.dataset.removeFilter=key;tag.className='mobile-filter-tag';
+    tag.setAttribute('aria-label','取消'+title);
+    const text=document.createElement('span');text.textContent=title;
+    const close=document.createElement('span');close.textContent='×';close.setAttribute('aria-hidden','true');
+    tag.append(text,close);tags.push(tag);
+  }
+  mobileActiveFilters.replaceChildren(...tags);
+}
+function updateMobileFilters(options){
+  marketOptions=options;
+  clearTimeout(marketDelay);
+  syncMobileFilterTags();
+  renderHome();
+}
+function renderMobileFilterFields(values){
+  for(const [key,options] of Object.entries(marketFilterValues)){
+    const choices=key==='sort'?[['','不指定'],...options]:[['','不限'],...options];
+    const elements=choices.map(([value,title])=>{
+      const label=document.createElement('label');
+      const input=document.createElement('input');input.type='radio';input.name=key;input.value=value;
+      input.checked=values[key]===value;
+      const text=document.createElement('span');text.textContent=title;
+      label.append(input,text);return label;
+    });
+    document.getElementById('mobile-'+key+'-options').replaceChildren(...elements);
+  }
+}
+syncMobileFilterTags();
+mobileFilterTrigger.addEventListener('click',function(){
+  renderMobileFilterFields(marketOptions);
+  mobileFilterSheet.showModal();
+});
+document.getElementById('mobile-filter-close').addEventListener('click',()=>mobileFilterSheet.close());
+document.getElementById('mobile-filter-reset').addEventListener('click',function(){
+  renderMobileFilterFields({sort:'',track:'',grade:'',subject:'',filter:''});
+  this.focus();
+});
+mobileFilterSheet.addEventListener('click',function(e){if(e.target===mobileFilterSheet)mobileFilterSheet.close();});
+mobileFilterForm.addEventListener('submit',function(e){
+  e.preventDefault();
+  const values=Object.fromEntries(new FormData(mobileFilterForm));
+  mobileFilterSheet.close();
+  mobileActiveFilters.scrollLeft=0;
+  updateMobileFilters(values);
+});
+document.getElementById('mobile-market-all').addEventListener('click',function(){
+  document.getElementById('kw').value='';
+  mobileActiveFilters.scrollLeft=0;
+  updateMobileFilters({...marketDefaults});
+});
+mobileActiveFilters.addEventListener('click',function(e){
+  const tag=e.target.closest('[data-remove-filter]');if(!tag)return;
+  const keyboard=e.detail===0;
+  const next=tag.nextElementSibling?.dataset.removeFilter||tag.previousElementSibling?.dataset.removeFilter;
+  updateMobileFilters({...marketOptions,[tag.dataset.removeFilter]:''});
+  if(keyboard)(mobileActiveFilters.querySelector(`[data-remove-filter="${next}"]`)||mobileFilterTrigger).focus();
+});
+document.querySelector('[data-market-hot]').addEventListener('click',function(){
+  const heading=document.querySelector('#page-home .market-heading h2');
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:'start',behavior:reducedMotion.matches?'instant':'smooth'});
+});
 
 /* ================= 发布 ================= */
 function setType(t){
@@ -88,11 +207,13 @@ function submitNote(){
     uid:getUid(),nickName:getNick(),title:title,content:content,
     subject:document.getElementById('p-subject').value,
     grade:document.getElementById('p-grade').value,
+    track:document.getElementById('p-track').value,
     type:curType,price:curType==='sell'?price:0,images:pImages
   })}).then(function(){
     document.getElementById('p-title').value='';
     document.getElementById('p-content').value='';
     document.getElementById('p-price').value='';
+    document.getElementById('p-track').value='';
     pImages=[];renderImgs();
     toast('笔记已发布');
     setTimeout(function(){showPage('page-home');},700);

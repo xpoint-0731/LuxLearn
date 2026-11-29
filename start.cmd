@@ -14,7 +14,7 @@ if not exist "%BASH_PATH%" (
     exit /b 1
 )
 
-"%BASH_PATH%" start.sh
+"%BASH_PATH%" start.sh %*
 set "RESULT=%ERRORLEVEL%"
 if not "%RESULT%"=="0" pause
 exit /b %RESULT%

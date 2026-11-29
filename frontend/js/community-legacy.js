@@ -1,108 +1,110 @@
-/* ================= 跨校备考小组 ================= */
-var SUBJ_ICON_G={'数学':'📐','英语':'🔤','计算机':'💻','物理':'🧲','化学':'🧪','考研':'🎓','其他':'📚'};
-function loadGroups(){
-  var box=document.getElementById('group-list');
-  box.innerHTML='<div class="empty" style="padding:40px 0">加载中…</div>';
-  api('/api/groups?uid='+getUid()).then(function(d){
-    if(!d.groups.length){box.innerHTML='<div class="empty">还没有小组，点上方创建一个吧</div>';return;}
-    box.innerHTML=d.groups.map(function(g){
-      var joined=g.joined;
-      var board=g.board&&g.board.length?('<div class="board"><div class="muted" style="margin-bottom:4px">🏆 打卡榜（累计天数）</div>'+
-        g.board.map(function(m,i){
-          var cls=i===0?'gold':(i===1?'silver':(i===2?'bronze':''));
-          return '<div class="board-row"><span class="board-no '+cls+'">'+(i+1)+'</span>'+
-            '<span class="board-name">'+esc(m.nick)+(m.uid===getUid()?'（我）':'')+'</span>'+
-            '<span class="board-days">'+m.days+' 天</span></div>';
-        }).join('')+'</div>'):'';
-      var ops='<div class="grp-ops">';
-      if(joined){
-        ops+='<button class="gbtn '+(g.checkedToday?'gho':'pri')+'" onclick="groupCheckin(\''+g.id+'\')">'+
-             (g.checkedToday?'✅ 今日已打卡':'📍 今日打卡')+'</button>';
-        ops+='<button class="gbtn gho" onclick="groupNotes(\''+g.id+'\',\''+esc(g.name)+'\')">📚 组内笔记</button>';
-        ops+='<button class="gbtn gho" onclick="groupLeave(\''+g.id+'\')">退出</button>';
-      }else{
-        ops+='<button class="gbtn pri" onclick="groupJoin(\''+g.id+'\')">＋ 加入小组</button>';
-      }
-      ops+='</div>';
-      return '<div class="grp-card">'+
-        '<div class="grp-hd"><div class="grp-ico">'+(SUBJ_ICON_G[g.subject]||'📚')+'</div>'+
-        '<div style="flex:1"><div class="grp-name">'+esc(g.name)+'</div>'+
-        '<div class="grp-meta"><span>'+esc(g.subject)+'</span><span>👥 '+g.memberCount+' 人</span>'+
-        (g.myDays?('<span>我已打卡 '+g.myDays+' 天</span>'):'')+'</div></div></div>'+
-        '<div class="grp-desc">'+esc(g.desc)+'</div>'+board+ops+'</div>';
-    }).join('');
-  }).catch(function(e){box.innerHTML='<div class="empty">加载失败：'+esc(e.message)+'</div>';});
+/* 学习小组使用现有成员、笔记和打卡接口。 */
+var groupsRequest=0;
+function groupPath(id,action){return '/api/groups/'+encodeURIComponent(id)+'/'+action;}
+async function loadGroups(){
+  var request=++groupsRequest, button=document.getElementById('group-refresh');
+  var list=document.getElementById('group-list'), status=document.getElementById('group-status');
+  var expanded=new Set(Array.from(list.querySelectorAll('details[open]'),function(node){return node.dataset.groupId;}));
+  button.disabled=true;
+  if(!list.childElementCount)status.textContent='正在加载小组…';
+  try{
+    var data=await api('/api/groups?uid='+encodeURIComponent(getUid()));
+    if(request!==groupsRequest)return;
+    list.replaceChildren(...data.groups.map(function(group){return groupCard(group,expanded.has(group.id));}));
+    status.textContent=data.groups.length?'':'还没有小组。可以先创建一个。';
+  }catch(e){if(request===groupsRequest)status.textContent='小组没有加载出来，可以刷新列表再试。';}
+  finally{if(request===groupsRequest)button.disabled=false;}
 }
-function groupJoin(gid){
-  api('/api/groups/'+gid+'/join',{method:'POST',body:JSON.stringify({uid:getUid(),nickName:getNick()})})
-  .then(function(){toast('加入成功！');loadGroups();}).catch(function(e){toast(e.message);});
+function groupCard(group, expanded){
+  var entry=learningElement('article',null,'group-entry');
+  var meta=[group.subject,group.memberCount+' 人',group.joined?'已加入':''].filter(Boolean).join(' · ');
+  entry.append(learningElement('h3',group.name),learningElement('p',meta,'group-meta'));
+  if(group.desc)entry.append(learningElement('p',group.desc,'group-desc'));
+  var actions=learningElement('div',null,'learning-actions');
+  if(group.joined){
+    var checkin=learningButton(group.checkedToday?'今天已打卡':'提交打卡',function(){groupCheckin(group.id);},'solid-button');
+    checkin.disabled=group.checkedToday;
+    actions.append(checkin,learningButton('组内笔记',function(){groupNotes(group.id,group.name);}),learningButton('退出',function(){groupLeave(group.id);}));
+  }else actions.append(learningButton('加入小组',function(e){groupJoin(group.id,e.currentTarget);},'solid-button'));
+  entry.append(actions);
+  if(group.board?.length){
+    var board=learningElement('details',null,'group-board');board.open=expanded;board.dataset.groupId=group.id;
+    var ranks=learningElement('ol');
+    group.board.forEach(function(member){
+      var rank=learningElement('li'), row=learningElement('div');
+      row.append(learningElement('span',member.nick+(member.uid===getUid()?'（我）':'')),learningElement('span',member.days+' 天'));rank.append(row);ranks.append(rank);
+    });
+    board.append(learningElement('summary','累计打卡'),ranks);entry.append(board);
+  }
+  return entry;
 }
-function groupLeave(gid){
-  showDialog('退出小组','确定退出这个小组吗？打卡记录会保留。',[
-    {t:'取消',c:'d-cancel'},{t:'确定',c:'d-ok',fn:function(){closeDialog();
-      api('/api/groups/'+gid+'/leave',{method:'POST',body:JSON.stringify({uid:getUid()})})
-      .then(function(){toast('已退出');loadGroups();}).catch(function(e){toast(e.message);});}}
+async function groupJoin(id,button){
+  button.disabled=true;
+  try{
+    await studyPost(groupPath(id,'join'),{uid:getUid(),nickName:getNick()});
+    toast('已加入小组');loadGroups();
+  }catch(e){toast(e.message);}
+  finally{button.disabled=false;}
+}
+function groupLeave(id){
+  showDialog('退出小组','退出后，已有的打卡记录仍会保留。',[
+    {t:'取消',c:'d-cancel'},{t:'退出小组',c:'d-ok',fn:async function(e){
+      var button=e.currentTarget;button.disabled=true;
+      try{await studyPost(groupPath(id,'leave'),{uid:getUid()});closeDialog();toast('已退出小组');loadGroups();}
+      catch(err){toast(err.message);button.disabled=false;}
+    }}
   ]);
 }
-function groupCheckin(gid){
-  showDialog('小组打卡 📝','写下今天学了什么（至少10字），AI 教练检查通过才算打卡成功、获得铜板奖励。',[
-    {t:'取消',c:'d-cancel'},
-    {t:'提交打卡',c:'d-ok',fn:function(){submitGroupCheckin(gid);}}
-  ],'<textarea id="gc-text" class="nick-input" placeholder="例如：今天复习了正态分布的标准化，掌握了 Z=(X-μ)/σ 服从标准正态分布…" style="width:100%;min-height:90px"></textarea>');
+function groupCheckin(id,draft){
+  showDialog('小组打卡','写下今天复习的内容，至少 10 个字。',[
+    {t:'取消',c:'d-cancel'},{t:'提交打卡',c:'d-ok',fn:function(){submitGroupCheckin(id);}}
+  ],'<div class="group-fields"><label for="gc-text">学习记录<textarea id="gc-text" class="input" placeholder="可以写一个知识点或一道例题。"></textarea></label></div>');
+  document.getElementById('gc-text').value=draft||'';
 }
-function submitGroupCheckin(gid){
-  var txt=(document.getElementById('gc-text').value||'').trim();
-  if(txt.length<10)return toast('至少写 10 个字，认真点！');
-  document.getElementById('d-ops').innerHTML='<button class="d-ok" disabled style="opacity:.6">AI 教练检查中…</button>';
-  var judge=function(passed,comment){
-    api('/api/groups/'+gid+'/checkin',{method:'POST',body:JSON.stringify({uid:getUid(),nickName:getNick(),text:txt,passed:passed})})
-    .then(function(d){
-      if(!d.passed){showDialog('🙅 打卡未通过','AI 教练：'+(comment||'学习成果还不够扎实，再具体写写！'),[{t:'继续学习',c:'d-cancel'}]);return;}
-      closeDialog();
-      showDialog('✅ 打卡成功','AI 教练：'+(comment||'不错，继续保持！')+'\n\n🪙 打卡奖励 +'+(d.coinReward||5)+' 铜板，已到账！',[{t:'知道了',c:'d-ok'}]);
-      meCache=null;loadGroups();
-    }).catch(function(e){closeDialog();toast(e.message);});
-  };
-  var cfg=loadAiCfg();
-  if(cfg.provider==='campus'){
-    callAI([
-      {role:'system',content:'你是严格的AI督学教练。判断学生是否认真完成今日学习。第一行只输出「通过」或「不通过」，第二行一两句点评。'},
-      {role:'user',content:'今日学习成果：'+txt}
-    ]).then(function(r){
-      var head=r.trim().slice(0,6);
-      judge(head.indexOf('通过')===0&&r.trim().indexOf('不通过')!==0, r.trim().split('\n').slice(1).join('\n'));
-    }).catch(function(){judge(txt.length>=20,'（AI 暂不可用，按字数判定）');});
-    return;
+async function submitGroupCheckin(id){
+  var text=document.getElementById('gc-text').value.trim();
+  if(text.length<10){toast('学习记录至少写 10 个字');return;}
+  setCheckinBusy();
+  try{
+    var verdict=await reviewStudyCheckin(text,'小组打卡。',true);
+    if(!verdict.passed){
+      showDialog('打卡未通过',verdict.comment||'再补充今天复习的具体内容。',[
+        {t:'关闭',c:'d-cancel'},{t:'修改记录',c:'d-ok',fn:function(){groupCheckin(id,text);}}
+      ]);return;
+    }
+    var data=await studyPost(groupPath(id,'checkin'),{uid:getUid(),nickName:getNick(),text:text,passed:true});
+    showDialog(data.again?'今天已打卡':'打卡已记录',data.again?'同一天只记录一次。':'本次获得 5 积分。',[{t:'关闭',c:'d-ok'}]);
+    refreshMeThen();loadGroups();
+  }catch(e){
+    showDialog('打卡未提交',e.message,[{t:'关闭',c:'d-cancel'},{t:'返回记录',c:'d-ok',fn:function(){groupCheckin(id,text);}}]);
   }
-  var passed=txt.length>=20;
-  judge(passed,passed?'不错，认真写就有收获！':'写得太少啦，具体写出今天理解的概念、公式或易错点。');
 }
-function groupNotes(gid,name){
-  api('/api/groups/'+gid+'/notes').then(function(d){
-    var extra=d.notes.length?('<div class="grp-notes">'+d.notes.map(function(n){
-      return '<div class="gn" onclick="closeDialog();goDetail(\''+n.id+'\')"><span>📒 '+esc(n.title)+'</span>'+
-        '<span class="muted">'+esc(n.subject)+' ›</span></div>';
-    }).join('')+'</div>'):'<div class="muted" style="padding:12px 0">组内暂时还没有共享笔记，成员发布笔记后会自动出现在这里。</div>';
-    showDialog('《'+name+'》组内笔记','以下为本组成员发布的笔记，点击可查看。',
-      [{t:'关闭',c:'d-cancel'}],extra);
-  }).catch(function(e){toast(e.message);});
+async function groupNotes(id,name){
+  try{
+    var data=await api(groupPath(id,'notes'));
+    showDialog('组内笔记 · '+name,data.notes.length?'':'组员发布的笔记会出现在这里。',[{t:'关闭',c:'d-cancel'}]);
+    document.getElementById('d-extra').replaceChildren(...data.notes.map(function(note){
+      return learningButton(note.title,function(){closeDialog();goDetail(note.id);},'btn ghost group-note-button');
+    }));
+  }catch(e){toast(e.message);}
 }
 function openCreateGroup(){
-  var extra='<input id="cg-name" class="nick-input" placeholder="小组名称，如：线代期末突击队" maxlength="20">'+
-    '<input id="cg-desc" class="nick-input" placeholder="一句话介绍（选填）" maxlength="80" style="margin-top:8px">'+
-    '<select id="cg-subj" class="nick-input" style="margin-top:8px">'+
-    ['数学','英语','计算机','物理','化学','考研','其他'].map(function(s){return '<option>'+s+'</option>';}).join('')+'</select>';
-  showDialog('创建备考小组','拉上战友一起打卡，建组奖励 +10 积分。',[
-    {t:'取消',c:'d-cancel'},{t:'创建',c:'d-ok',fn:function(){
-      var name=(document.getElementById('cg-name').value||'').trim();
-      if(!name){toast('请填写小组名称');return;}
-      closeDialog();
-      api('/api/groups',{method:'POST',body:JSON.stringify({uid:getUid(),nickName:getNick(),
-        name:name,desc:document.getElementById('cg-desc').value,subject:document.getElementById('cg-subj').value})})
-      .then(function(){toast('创建成功，+10 积分！');loadGroups();}).catch(function(e){toast(e.message);});
-    }}
-  ],extra);
+  showDialog('创建小组','',[{t:'取消',c:'d-cancel'},{t:'创建小组',c:'d-ok',fn:async function(e){
+    var name=document.getElementById('cg-name').value.trim();
+    if(!name){toast('填写小组名称');document.getElementById('cg-name').focus();return;}
+    var payload={uid:getUid(),nickName:getNick(),name:name,desc:document.getElementById('cg-desc').value.trim(),subject:document.getElementById('cg-subj').value};
+    var button=e.currentTarget;button.disabled=true;button.textContent='正在创建…';
+    try{
+      await studyPost('/api/groups',payload);
+      closeDialog();toast('小组已创建，获得 10 积分');loadGroups();
+    }catch(err){button.disabled=false;button.textContent='创建小组';toast(err.message);}
+  }}],'<div class="group-fields">'+
+    '<label for="cg-name">小组名称<input id="cg-name" class="input" placeholder="例如：线性代数期末复习" maxlength="20" required></label>'+
+    '<label for="cg-desc">介绍（选填）<input id="cg-desc" class="input" placeholder="写明复习范围或时间安排" maxlength="80"></label>'+
+    '<label for="cg-subj">科目<select id="cg-subj" class="input">'+
+    ['数学','英语','计算机','物理','化学','考研','其他'].map(function(s){return '<option>'+s+'</option>';}).join('')+'</select></label></div>');
 }
+
 
 /* ================= 同学列表 ================= */
 var userNotesCache=[];

@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .config import BASE_DIR, FRONTEND_DIR, UPLOAD_DIR
 from .storage import load_db, save_db
+from .study_light import record_quiz_day, study_light
 import urllib.request  # 用标准库请求本地模型，避免服务器额外装依赖
 try:
     from . import ai_guard as _guard   # 工程护栏：安全前置 / 复读检测 / 概念骨架 / 格式归一
@@ -234,9 +235,29 @@ def download(fname: str):
 
 
 # ---------- 笔记 ----------
+NOTE_TRACKS = ("undergrad", "postgrad", "civil")
+
+
+def _note_track(note):
+    """优先用发布时的分类；旧笔记从标题、科目和年级判断。"""
+    track = note.get("track")
+    if track in NOTE_TRACKS:
+        return track
+    grade = note.get("grade") or ""
+    label = " ".join(str(note.get(key) or "") for key in ("title", "subject", "grade"))
+    if any(word in label for word in ("考公", "公务员考试", "国考", "省考", "行测", "申论")):
+        return "civil"
+    if any(word in label for word in ("考研", "研究生考试")):
+        return "postgrad"
+    if grade in ("大一", "大二", "大三", "大四", "本科"):
+        return "undergrad"
+    return ""
+
+
 @app.get("/api/notes")
 def list_notes(kw: str = "", filter: str = "all", uid: str = "",
-               sort: str = "latest", subject: str = "", featured: str = ""):
+               sort: str = "latest", subject: str = "", featured: str = "",
+               grade: str = "", track: str = ""):
     db = load_db()
     out = []
     for n in db["notes"]:
@@ -247,6 +268,10 @@ def list_notes(kw: str = "", filter: str = "all", uid: str = "",
         if filter == "mine" and n.get("authorUid") != uid:
             continue
         if kw and kw not in (n["title"] + n["content"] + n["subject"] + n["grade"]):
+            continue
+        if grade and n.get("grade") != grade:
+            continue
+        if track and _note_track(n) != track:
             continue
         # 学科筛选（分类标签栏）：考研类单独归入「考研」标签
         if subject:
@@ -306,6 +331,8 @@ def create_note(payload: dict = Body(...)):
         "views": 0,
         "sold": 0,
     }
+    if payload.get("track") in NOTE_TRACKS:
+        note["track"] = payload["track"]
     if not note["title"] or not note["content"]:
         return JSONResponse({"error": "标题和简介不能为空"}, status_code=400)
     bad = _safe(note["title"]) or _safe(note["content"])
@@ -547,6 +574,14 @@ def cancel_transaction(tid: str, payload: dict = Body(...)):
 
 
 # ---------- 我的 ----------
+@app.get("/api/me/{uid}/study-light")
+def get_study_light(uid: str):
+    db = load_db()
+    if not uid.startswith("p") or uid not in db.get("users", {}):
+        return JSONResponse({"error": "请先登录"}, status_code=404)
+    return study_light(db, uid, _date.today())
+
+
 @app.get("/api/me/{uid}")
 def get_me(uid: str, nick: str = ""):
     db = load_db()
@@ -2101,6 +2136,9 @@ def quiz_grade(payload: dict = Body(...)):
             user["points"] = int(user.get("points", 0) or 0) + coin_reward
             quiz["coinClaimed"] = True
             quiz["coinReward"] = coin_reward
+    # 要作答整组才点亮；答错也计为练习，同一天不累加。
+    if quiz["questions"] and all(str(answers.get(q["id"]) or "").strip() for q in quiz["questions"]):
+        record_quiz_day(user, today)
     save_db(db)
     weak = sorted(wp.items(), key=lambda kv: (-kv[1]["wrong"], -kv[1]["total"]))
     return {"ok": True, "results": results, "mastery": mastery,

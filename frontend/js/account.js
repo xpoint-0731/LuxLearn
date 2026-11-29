@@ -70,7 +70,7 @@ function renderMe(){
 
     var actPlans=d.plans.filter(function(p){return p.status==='active';});
     document.getElementById('plan-count').textContent=actPlans.length;
-    document.getElementById('plan-list').innerHTML=d.plans.length?d.plans.map(planItem).join(''):'<div class="muted plan-empty" onclick="planGuide()">还没有学习计划 · 点这里看 AI 督学怎么用 ›</div>';
+    document.getElementById('plan-list').innerHTML=d.plans.length?d.plans.map(planItem).join(''):'<button type="button" class="text-action" onclick="planGuide()">制定学习计划</button>';
 
     api('/api/notes?uid='+getUid()).then(function(nd){
       var mine=nd.notes.filter(function(n){return n.authorUid===getUid();});

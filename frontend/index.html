@@ -7,9 +7,10 @@
   <link rel="icon" type="image/svg+xml" href="/assets/assets/favicon.svg">
   <!-- 修改下方带版本的资源时，更新 v，避免刷新后混用新旧文件。 -->
   <link rel="stylesheet" href="/assets/css/legacy.css">
-  <script defer src="/assets/js/motion.js?v=73a3fb33e9"></script>
-  <link rel="stylesheet" href="/assets/css/lux.css?v=b8b0ed5ad0">
-  <link rel="stylesheet" href="/assets/css/mobile.css?v=420b6d3cbb" media="(max-width: 780px)">
+  <script defer src="/assets/js/motion.js?v=ef5ff30fd5"></script>
+  <link rel="stylesheet" href="/assets/css/lux.css?v=f6a6d1be93">
+  <link rel="stylesheet" href="/assets/css/learning.css?v=7d18725eb8">
+  <link rel="stylesheet" href="/assets/css/mobile.css?v=c5c80c3bfc" media="(max-width: 780px)">
 </head>
 <body>
 <a class="skip-link" href="#main-content">跳到主要内容</a>
@@ -23,6 +24,7 @@
       <button type="button" class="nav-link" data-view="page-workspace"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#grid"/></svg><span>工作台</span></button>
       <button type="button" class="nav-link" data-view="page-library"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#folder"/></svg><span>资料库</span></button>
       <button type="button" class="nav-link" data-view="page-practice"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg><span>练习与答疑</span></button>
+      <button type="button" class="nav-link" data-view="page-groups"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#users"/></svg><span>学习小组</span></button>
       <div class="nav-label nav-label-market">集市</div>
       <button type="button" class="nav-link" data-view="page-home"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#store"/></svg><span>笔记市场</span></button>
       <button type="button" class="nav-link" data-view="page-msg"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#message"/></svg><span>消息</span><small id="msg-badge" style="display:none"></small></button>
@@ -67,7 +69,22 @@
       <button type="button" class="text-action" data-view="page-home">浏览笔记 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button>
     </article>
   </div>
+  <section class="study-light" id="study-light" aria-labelledby="study-light-title">
+    <div class="study-light-copy">
+      <h2 id="study-light-title">学习光谱</h2>
+      <p id="study-light-hint" aria-live="polite">答完一组练习，或通过一次计划打卡，就能点亮当天。</p>
+      <button type="button" class="text-action" id="study-light-action" data-view="page-tutor">去练习 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button>
+    </div>
+    <div class="study-light-plate">
+      <p class="study-light-week-label">最近 7 天<span id="study-light-level"></span></p>
+      <ol class="light-week" id="study-light-week" aria-label="最近 7 天学习记录"></ol>
+      <p id="study-light-stats"></p>
+    </div>
+  </section>
   <div class="mobile-study-settings mobile-only"><button type="button" data-view="page-settings"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#settings"/></svg> AI 设置 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button></div>
+  <div class="mobile-study-group">
+    <button class="mobile-group" type="button" data-view="page-groups"><span class="mobile-group-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#users"/></svg></span><span><strong>学习小组</strong><span>找一起复习的同学</span></span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button>
+  </div>
 </section>
 <section class="page tool-page" id="page-library" aria-labelledby="library-heading">
   <div class="page-intro"><div><h1 id="library-heading">资料库</h1><p>按课程归档自己的复习资料。</p></div><button type="button" class="solid-button" data-tool="upload"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg> 添加资料</button></div>
@@ -91,25 +108,19 @@
   <div class="market-layout">
     <div class="market-stream">
       <div class="search-wrap"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg><label class="visually-hidden" for="kw">搜索笔记</label><input class="search" id="kw" type="search" placeholder="搜索笔记、课程或关键词" oninput="debouncedHome()"></div>
-      <div class="mobile-trending mobile-only" id="mobile-trending" aria-label="热门搜索" hidden></div>
-      <div class="chips" id="chips" aria-label="筛选笔记">
-        <button type="button" class="chip on" aria-pressed="true" data-f="all" data-sort="latest" data-subj="" onclick="setFilter(this)">全部笔记</button>
-        <button type="button" class="chip mobile-only" aria-pressed="false" data-f="all" data-sort="hot" data-subj="" onclick="setFilter(this)">热门</button>
-        <button type="button" class="chip" data-f="sell" data-sort="latest" data-subj="" onclick="setFilter(this)">出售</button>
-        <button type="button" class="chip" data-f="swap" data-sort="latest" data-subj="" onclick="setFilter(this)">可互换</button>
-        <button type="button" class="chip" data-f="all" data-sort="latest" data-subj="数学" onclick="setFilter(this)">数学</button>
-        <button type="button" class="chip" data-f="all" data-sort="latest" data-subj="英语" onclick="setFilter(this)">英语</button>
-        <button type="button" class="chip" data-f="all" data-sort="latest" data-subj="计算机" onclick="setFilter(this)">计算机</button>
+      <div class="mobile-market-controls">
+        <button type="button" class="mobile-market-all" id="mobile-market-all">全部笔记</button>
+        <div class="mobile-active-filters" id="mobile-active-filters" role="group" aria-label="已选筛选条件"></div>
+        <button type="button" class="mobile-filter-trigger" id="mobile-filter-trigger" aria-haspopup="dialog" aria-controls="mobile-filter-sheet"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#settings"/></svg>筛选</button>
       </div>
-      <div class="mobile-market-extras mobile-only" id="mobile-market-extras" hidden>
+      <div class="mobile-market-extras" id="mobile-market-extras" hidden>
         <div id="mobile-featured"></div>
         <section class="mobile-ranking" id="mobile-ranking" hidden aria-labelledby="mobile-ranking-title">
           <div class="mobile-feed-heading"><h2 id="mobile-ranking-title"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#trend"/></svg> 热门笔记</h2><button type="button" data-market-hot>看全部 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button></div>
           <ol id="mobile-ranking-list"></ol>
         </section>
-        <button class="mobile-group" type="button" data-view="page-groups"><span class="mobile-group-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#users"/></svg></span><span><strong>学习小组</strong><span>找一起复习的同学</span></span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button>
       </div>
-      <div class="market-heading"><h2>笔记列表</h2><span id="market-count" aria-live="polite"></span></div>
+      <div class="market-heading"><h2 tabindex="-1">笔记列表</h2><span id="market-count" aria-live="polite"></span></div>
       <div id="msg-tip"></div><div id="note-list" aria-live="polite"></div>
     </div>
     <aside class="market-aside"><h2>模拟交易</h2><p>可以先看笔记再下单。订单会保留，不会扣款。</p><button type="button" class="text-action" data-view="page-me">查看我的交易 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button></aside>
@@ -132,6 +143,10 @@
       <select class="input" id="p-grade" style="flex:1">
         <option>大一</option><option>大二</option><option>大三</option><option>大四</option><option>研究生</option>
       </select>
+    </div>
+    <div class="mobile-note-track">
+      <label class="label" for="p-track">笔记分类</label>
+      <select class="input" id="p-track"><option value="">选填</option><option value="undergrad">本科</option><option value="postgrad">考研</option><option value="civil">考公</option></select>
     </div>
     <div class="label">交易方式</div>
     <div class="type-row" data-type="sell" role="group" aria-label="交易方式">
@@ -247,76 +262,87 @@
   </div>
 </div>
 
-<!-- ============ 原版练习页 ============ -->
-<div class="page" id="page-tutor">
-  <div class="topbar"><span>笔记练习</span><span onclick="loadTutor();toast('已刷新')" style="font-size:13px;font-weight:400;color:var(--brand-d)">⟳ 刷新</span></div>
-  <div class="tutor-hero">
-    <div class="h-title"> 学习教练「小笔」</div>
-    <div class="h-sub" id="tutor-sub">笔记驱动 · 每天出几道复习题，把笔记真啃下来</div>
-    <div class="growth-bar" id="growth-bar">
-      <div class="growth-top">
-        <span class="growth-lv" id="growth-lv">🌱 新手上路</span>
-        <span class="growth-next" id="growth-next">连续打卡，升级解锁称号</span>
-      </div>
-      <div class="growth-track"><i id="growth-fill"></i></div>
-    </div>
-    <div class="hero-main">
-      <div class="mastery-ring" id="mastery-ring"><div class="mr-in"><b id="mastery-val">0</b><span>掌握度</span></div></div>
-      <div class="h-stat">
-        <div><div class="v" id="tutor-streak">0</div><div class="k">连续闯关(天)</div><div class="k" id="tutor-best" style="font-size:10px;opacity:.7">最高 0 天</div></div>
-        <div><div class="v" id="tutor-due">0</div><div class="k">今日待打卡</div></div>
-        <div><div class="v" id="tutor-weak">0</div><div class="k">薄弱知识点</div></div>
+<!-- ============ 笔记练习 ============ -->
+<div class="page learning-page" id="page-tutor">
+  <section class="learning-lead" aria-labelledby="practice-title">
+    <div class="learning-copy">
+      <h1 id="practice-title">笔记练习</h1>
+      <p id="tutor-quiz-note" role="status">正在加载笔记…</p>
+      <div class="learning-actions">
+        <label class="visually-hidden" for="practice-note">出题笔记</label>
+        <select class="learning-select" id="practice-note" hidden></select>
+        <button type="button" class="solid-button" id="gen-quiz-btn" onclick="genQuiz()" hidden>开始练习</button>
+        <button type="button" class="solid-button" id="practice-market" data-view="page-home" hidden>去笔记市场 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button>
+        <button type="button" class="text-action" id="practice-retry" onclick="loadTutor()" hidden>重新加载</button>
       </div>
     </div>
-    <div class="week-heat">
-      <div class="wh-label">本周打卡</div>
-      <div class="wh-cells" id="week-heat"></div>
+    <div class="practice-light">
+      <h2>学习光谱</h2>
+      <p id="practice-light-stats" aria-live="polite">正在加载学习记录…</p>
+      <ol class="light-week" id="practice-light-week" aria-label="最近 7 天学习记录"></ol>
     </div>
-  </div>
-  <div style="padding:0 12px 12px">
-    <div class="card advice-card" id="advice-card" onclick="runAdvice()">
-      <div class="sec">🚀 今日攻克建议</div>
-      <div id="tutor-advice"></div>
+  </section>
+  <section class="learning-block practice-session" id="practice-session" aria-label="当前练习" hidden>
+    <div id="quiz-progress" hidden>
+      <div class="learning-heading"><h2 id="quiz-source"></h2><span id="qp-pos"></span></div>
+      <progress class="learning-progress" id="qp-fill" value="0" max="1" aria-label="练习进度"></progress>
     </div>
-    <div class="card">
-      <div class="sec">✍️ 今日抽查 · 闯关（笔记驱动 · 核心特色）</div>
-      <div id="tutor-quiz-note" class="muted" style="margin-bottom:10px"></div>
-      <div id="quiz-progress" style="display:none">
-        <div class="qp-bar"><i id="qp-fill"></i></div>
-        <div class="qp-meta"><span id="qp-pos">第 1 / 5 关</span><span id="qp-combo" class="qp-combo"></span><span id="qp-score">0 分</span></div>
+    <div id="tutor-quiz" aria-live="polite"></div>
+  </section>
+  <div class="learning-grid">
+    <section class="learning-block" aria-labelledby="today-title">
+      <h2 id="today-title">今天的计划</h2>
+      <div id="tutor-today" class="learning-content">正在加载计划…</div>
+    </section>
+    <section class="learning-block" aria-labelledby="wrong-title">
+      <div class="learning-heading">
+        <h2 id="wrong-title">错题本 <span id="wrong-count"></span></h2>
+        <button type="button" class="text-action" id="wrong-clear" onclick="clearWrong()" hidden>清空</button>
       </div>
-      <button class="ai-btn" id="gen-quiz-btn" onclick="genQuiz()">⚔️ 开始闯关</button>
-      <div id="tutor-quiz" style="margin-top:12px"></div>
-    </div>
-    <div class="card">
-      <div class="sec">📌 今日任务</div>
-      <div id="tutor-today"></div>
-    </div>
-    <div class="card">
-      <div class="sec">📕 错题本（<span id="wrong-count">0</span>）<span class="more" id="wrong-clear" onclick="clearWrong()" style="float:right;font-size:12px;color:var(--sub);font-weight:400;cursor:pointer">清空</span></div>
-      <div id="wrong-list"></div>
-      <button class="btn" id="redo-btn" style="display:none;margin-top:10px" onclick="redoWrong()">🔁 重练错题</button>
-    </div>
-    <div class="card">
-      <div class="sec">📉 薄弱知识点（答错自动累计）</div>
-      <div id="tutor-weak-list"></div>
-    </div>
-    <div class="card">
-      <div class="sec">🎯 进行中学习计划（<span id="tutor-plan-count">0</span>）</div>
-      <div id="tutor-plans"></div>
-    </div>
+      <div id="wrong-list" class="learning-content">正在加载错题…</div>
+      <button type="button" class="text-action" id="redo-btn" onclick="redoWrong()" hidden>重做错题 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></button>
+    </section>
+    <section class="learning-block" aria-labelledby="weak-title">
+      <h2 id="weak-title">容易答错的知识点</h2>
+      <div id="tutor-weak-list" class="learning-content"></div>
+    </section>
+    <section class="learning-block" aria-labelledby="plan-title">
+      <h2 id="plan-title">进行中的计划 <span id="tutor-plan-count"></span></h2>
+      <div id="tutor-plans" class="learning-content"></div>
+    </section>
   </div>
 </div>
 
-<!-- ============ 跨校备考小组页 ============ -->
-<div class="page" id="page-groups">
-  <div class="topbar"><span>👥 跨校备考小组</span><span onclick="loadGroups();toast('已刷新')" style="font-size:13px;font-weight:400;color:var(--brand-d)">⟳ 刷新</span></div>
-  <div class="card group-intro" style="background:linear-gradient(135deg,#eef2ff,#faf5ff);border:1px solid #e3e8ff">
-    <div class="sec" style="color:#5b21b6"> 一个人背书很累，一群人互相卷才快</div>
-    <div class="muted" style="line-height:1.7">加入跨校备考小组，成员共享笔记、每日打卡上榜。找到同频的战友，把笔记真正啃下来。</div>
-    <button class="ai-btn" style="margin-top:10px" onclick="openCreateGroup()">＋ 创建我的小组</button>
-  </div>
-  <div id="group-list"></div>
+<!-- ============ 学习小组 ============ -->
+<div class="page learning-page" id="page-groups">
+  <section class="learning-lead groups-lead" aria-labelledby="groups-title">
+    <div class="learning-copy">
+      <h1 id="groups-title">学习小组</h1>
+      <p>和同学一起复习。组员可以互看笔记，每天也能在组里打卡。</p>
+      <div class="learning-actions">
+        <button type="button" class="solid-button" onclick="openCreateGroup()"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg>创建小组</button>
+      </div>
+    </div>
+    <div class="groups-print" aria-hidden="true">
+      <svg viewBox="0 0 380 174" focusable="false">
+        <defs><pattern id="group-print-dots" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.25" fill="currentColor"/></pattern></defs>
+        <path fill="url(#group-print-dots)" d="M28 16h120l-48 117H0z"/>
+        <path class="print-mid" d="M75 154 165 16h66l-87 138z"/>
+        <path class="print-bright" d="m145 154 92-138h33l-87 138z"/>
+        <path class="print-mid" d="m204 154 94-138h49l-92 138z"/>
+        <path class="print-warm" d="m257 154 85-118h38l-85 118z"/>
+        <path fill="none" stroke="currentColor" stroke-width="1.5" d="m89 164 91-138m104 138 93-138M7 141h56m247-119h57"/>
+      </svg>
+    </div>
+  </section>
+  <section class="group-directory" aria-labelledby="group-directory-title">
+    <div class="learning-heading">
+      <h2 id="group-directory-title">全部小组</h2>
+      <button type="button" class="text-action" id="group-refresh" onclick="loadGroups()">刷新列表</button>
+    </div>
+    <p id="group-status" class="learning-status" role="status"></p>
+    <div id="group-list"></div>
+  </section>
 </div>
 
 
@@ -330,8 +356,8 @@
   <div class="shop-sec">学习任务赚铜板</div>
   <div class="shop-task">
     <div style="font-size:24px">📖</div>
-    <div class="tx"><div class="t">完成今日闯关</div><div class="d">答对越多铜板越多，全对 +30</div></div>
-    <button class="b" onclick="goTab(document.querySelector('[data-p=page-tutor]'))">去闯关</button>
+    <div class="tx"><div class="t">完成一组笔记练习</div><div class="d">答对越多铜板越多，全对 +30</div></div>
+    <button class="b" type="button" data-view="page-tutor">去练习</button>
   </div>
   <div class="shop-sec">🛍️ 精选好物 · 铜板兑换</div>
   <div class="shop-goods" id="shop-goods"></div>
@@ -347,8 +373,11 @@
   <div id="shop-detail-body"></div>
 </div>
 
+  <footer class="site-footer">
+    <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026086983号</a>
+  </footer>
 </main>
-    <button class="mobile-publish mobile-only" type="button" data-view="page-publish"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg><span>发布</span></button>
+    <button class="mobile-publish mobile-only" type="button" aria-label="发布笔记"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg><span>发布</span></button>
     <nav class="mobile-tabs mobile-only" aria-label="手机底部导航">
       <button type="button" class="mobile-tab" data-view="page-home"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#store"/></svg><span>市场</span></button>
       <button type="button" class="mobile-tab" data-view="page-workspace"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#book"/></svg><span>复习</span></button>
@@ -357,6 +386,19 @@
     </nav>
   </div>
 </div>
+<dialog class="mobile-filter-sheet" id="mobile-filter-sheet" aria-labelledby="mobile-filter-title">
+  <form id="mobile-filter-form">
+    <header class="mobile-filter-heading"><h2 id="mobile-filter-title">筛选笔记</h2><button type="button" id="mobile-filter-close" class="quiet-icon" aria-label="关闭筛选" autofocus>×</button></header>
+    <div class="mobile-filter-fields">
+      <fieldset><legend>排序</legend><div class="mobile-filter-options" id="mobile-sort-options"></div></fieldset>
+      <fieldset><legend>笔记分类</legend><div class="mobile-filter-options" id="mobile-track-options"></div></fieldset>
+      <fieldset><legend>年级</legend><div class="mobile-filter-options" id="mobile-grade-options"></div></fieldset>
+      <fieldset><legend>交易方式</legend><div class="mobile-filter-options" id="mobile-filter-options"></div></fieldset>
+      <fieldset><legend>科目</legend><div class="mobile-filter-options" id="mobile-subject-options"></div></fieldset>
+    </div>
+    <footer class="mobile-filter-actions"><button type="button" id="mobile-filter-reset">清空条件</button><button type="submit">查看笔记</button></footer>
+  </form>
+</dialog>
 <dialog class="entry-dialog" id="entry-dialog" aria-labelledby="entry-title"><form method="dialog"><button type="submit" class="quiet-icon" aria-label="关闭">×</button><h2 id="entry-title"></h2><p id="entry-description"></p><button type="submit" class="solid-button">返回</button></form></dialog>
 <!-- ============ 通用弹窗 ============ -->
 <div class="mask" id="mask" inert role="dialog" aria-modal="true" aria-labelledby="d-title">
@@ -420,14 +462,15 @@
   </div>
 </div>
 
-  <script defer src="/assets/js/core.js?v=28678efded"></script>
+  <script defer src="/assets/js/core.js?v=1c61cadde1"></script>
   <script defer src="/assets/js/shop-legacy.js"></script>
-  <script defer src="/assets/js/market.js?v=ad3c77a8d4"></script>
-  <script defer src="/assets/js/study-legacy.js"></script>
-  <script defer src="/assets/js/account.js?v=8817587520"></script>
-  <script defer src="/assets/js/community-legacy.js?v=f306fc4a0d"></script>
+  <script defer src="/assets/js/market.js?v=64b4650569"></script>
+  <script defer src="/assets/js/study-legacy.js?v=c4ed4ba4a0"></script>
+  <script defer src="/assets/js/account.js?v=ac9dc2b73d"></script>
+  <script defer src="/assets/js/community-legacy.js?v=90368325a0"></script>
   <script defer src="/assets/js/ai-legacy.js"></script>
-  <script defer src="/assets/js/mobile.js?v=0e831e47c9"></script>
-  <script defer src="/assets/js/workspace.js?v=d99472f4b1"></script>
+  <script defer src="/assets/js/mobile.js?v=60649ada0c"></script>
+  <script defer src="/assets/js/study-light.js?v=29cebc5bb0"></script>
+  <script defer src="/assets/js/workspace.js?v=a389bfc223"></script>
 </body>
 </html>

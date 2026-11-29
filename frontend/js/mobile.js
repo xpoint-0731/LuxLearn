@@ -1,4 +1,4 @@
-/* 手机首页复用现有的页面、笔记和热度接口，不维护第二套业务数据。 */
+/* 手机导航、浮动发布按钮与软键盘。 */
 const mobileLayout=window.matchMedia('(max-width: 780px)');
 const mobileMainViews={
   'page-home':'市场', 'page-workspace':'复习', 'page-msg':'消息', 'page-me':'我的'
@@ -6,7 +6,7 @@ const mobileMainViews={
 const mobileParentViews={
   'page-library':'page-workspace', 'page-practice':'page-workspace', 'page-settings':'page-workspace',
   'page-tutor':'page-practice', 'page-detail':'page-home', 'page-publish':'page-home',
-  'page-groups':'page-home', 'page-chat':'page-msg', 'page-users':'page-msg',
+  'page-groups':'page-workspace', 'page-chat':'page-msg', 'page-users':'page-msg',
   'page-shop':'page-me', 'page-shop-detail':'page-shop'
 };
 function defaultView(){return mobileLayout.matches?'page-home':'page-workspace';}
@@ -26,6 +26,8 @@ function updateMobileView(id,name){
   });
   document.documentElement.dataset.mobileView=id;
   document.documentElement.toggleAttribute('data-mobile-subpage',isSubpage);
+  if(id!=='page-home'&&mobileFilterSheet.open)mobileFilterSheet.close();
+  if(id==='page-home'&&mobileLayout.matches)requestAnimationFrame(positionMobilePublish);
 }
 function updateMobileBadge(count){
   const badge=document.getElementById('mobile-msg-badge');
@@ -33,55 +35,83 @@ function updateMobileBadge(count){
   badge.textContent=count>99?'99+':(count||'');
 }
 
-let mobileMarketRequest=0;
-function prepareMobileMarket(isDefault){
-  const extras=document.getElementById('mobile-market-extras');
-  const trending=document.getElementById('mobile-trending');
-  const ranking=document.getElementById('mobile-ranking');
-  const featured=document.getElementById('mobile-featured');
-  const list=document.getElementById('mobile-ranking-list');
-  const request=++mobileMarketRequest;
-  const show=mobileLayout.matches&&isDefault;
-  extras.hidden=!show;
-  trending.hidden=!show||!trending.childElementCount;
-  if(!show)return;
-
-  api('/api/hot-notes?limit=5').then(function(data){
-    if(request!==mobileMarketRequest)return;
-    const notes=data.notes||[];
-    const first=notes[0];
-    trending.hidden=!first;
-    ranking.hidden=notes.length<2;
-    trending.innerHTML=notes.slice(0,4).map(function(note){
-      return '<button type="button" data-trend="'+encodeURIComponent(note.title).replace(/'/g,'%27')+'">'+
-        '<span>'+esc(note.title)+'</span></button>';
-    }).join('');
-    featured.innerHTML=first?'<button type="button" class="mobile-feature" data-note="'+encodeURIComponent(first.id)+'">'+
-      '<span class="mobile-feature-kicker">当前最热</span><strong>'+esc(first.title)+'</strong><span class="mobile-feature-course">'+
-      esc(first.subject||'笔记')+' · '+(first.type==='swap'?'可互换':'出售')+'</span>'+uiIcon('arrow')+'</button>':'';
-    list.innerHTML=notes.slice(0,3).map(function(note,i){
-      return '<li><button type="button" data-note="'+encodeURIComponent(note.id)+'"><span class="mobile-rank-number" aria-hidden="true">'+(i+1)+
-        '</span><span class="mobile-rank-title">'+esc(note.title)+'</span><span class="mobile-rank-heat" aria-label="热度 '+esc(note.heat)+'">'+
-        esc(note.heat)+'</span></button></li>';
-    }).join('');
-  }).catch(function(){
-    if(request!==mobileMarketRequest)return;
-    trending.hidden=true;ranking.hidden=true;featured.replaceChildren();
-    trending.replaceChildren();list.replaceChildren();
-  });
+/* 拖动时把按钮限制在页眉和底栏之间；滚动时临时贴到右侧。 */
+const mobilePublish=document.querySelector('.mobile-publish');
+let publishPosition=null,publishDrag=null,publishScrollTimer,publishScrolledY=window.scrollY;
+let ignorePublishClick=false;
+const clampMobile=(value,min,max)=>Math.max(min,Math.min(value,max));
+function mobilePublishBounds(width){
+  const stage=document.getElementById('main-content');
+  const rect=stage.getBoundingClientRect();
+  const style=getComputedStyle(stage);
+  const left=rect.left+parseFloat(style.paddingLeft);
+  const right=Math.max(left,rect.right-parseFloat(style.paddingRight)-width);
+  const top=document.querySelector('.masthead').getBoundingClientRect().bottom+8;
+  const bottom=Math.max(top,document.querySelector('.mobile-tabs').getBoundingClientRect().top-56);
+  return {left,right,top,bottom};
 }
-document.addEventListener('click',function(e){
-  const button=e.target.closest('button');if(!button)return;
-  if(button.hasAttribute('data-market-hot')){
-    const hot=document.querySelector('#chips [data-sort="hot"]');
-    setFilter(hot);hot.focus({preventScroll:true});
-    if(hot.getBoundingClientRect().top<80)hot.scrollIntoView({block:'center',inline:'nearest',behavior:reducedMotion.matches?'instant':'smooth'});
+function positionMobilePublish(){
+  if(!mobileLayout.matches||document.documentElement.dataset.mobileView!=='page-home')return;
+  const compact=mobilePublish.classList.contains('is-compact');
+  const bounds=mobilePublishBounds(compact?44:88);
+  const x=compact?bounds.right+(publishDrag?0:5):clampMobile(publishPosition?.x??bounds.right,bounds.left,bounds.right);
+  const y=clampMobile(publishPosition?.y??bounds.bottom,bounds.top,bounds.bottom);
+  mobilePublish.style.setProperty('--publish-x',`${x}px`);
+  mobilePublish.style.setProperty('--publish-y',`${y}px`);
+  mobilePublish.classList.add('is-positioned');
+}
+function compactMobilePublish(compact){
+  if(mobilePublish.classList.contains('is-compact')===compact)return;
+  mobilePublish.classList.toggle('is-compact',compact);
+  positionMobilePublish();
+}
+window.addEventListener('resize',positionMobilePublish);
+window.visualViewport?.addEventListener('resize',positionMobilePublish);
+window.addEventListener('scroll',function(){
+  if(Math.abs(window.scrollY-publishScrolledY)<2)return;
+  publishScrolledY=window.scrollY;
+  if(!mobileLayout.matches||document.documentElement.dataset.mobileView!=='page-home'||publishDrag)return;
+  compactMobilePublish(window.scrollY>0);
+  clearTimeout(publishScrollTimer);
+  publishScrollTimer=setTimeout(()=>compactMobilePublish(false),640);
+},{passive:true});
+mobilePublish.addEventListener('pointerdown',function(e){
+  if(!e.isPrimary||e.button!==0)return;
+  ignorePublishClick=false;
+  const rect=mobilePublish.getBoundingClientRect();
+  publishDrag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-rect.left,dy:e.clientY-rect.top,moved:false};
+});
+window.addEventListener('pointermove',function(e){
+  const drag=publishDrag;if(!drag||drag.id!==e.pointerId)return;
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return;
+  if(!drag.moved){
+    drag.moved=true;clearTimeout(publishScrollTimer);
+    mobilePublish.setPointerCapture(e.pointerId);
+    mobilePublish.classList.add('is-dragging');
+    mobilePublish.classList.remove('is-compact');
   }
-  if(button.dataset.trend){
-    const input=document.getElementById('kw');
-    input.value=decodeURIComponent(button.dataset.trend);
-    clearTimeout(marketDelay);setFilter(document.querySelector('#chips .chip'));
+  publishPosition={x:e.clientX-drag.dx,y:e.clientY-drag.dy};
+  positionMobilePublish();
+});
+function endMobilePublishDrag(e){
+  const drag=publishDrag;if(!drag||drag.id!==e.pointerId)return;
+  publishDrag=null;
+  const rect=mobilePublish.getBoundingClientRect();
+  if(drag.moved){
+    ignorePublishClick=true;
+    publishPosition={x:rect.left,y:rect.top};
+  }else if(e.type==='pointerup'&&e.pointerType==='touch'&&e.clientX>=rect.left&&
+    e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom){
+    // 触屏点击直接处理，避免浏览器在拖动后吞掉合成 click。
+    ignorePublishClick=true;
+    openView('page-publish');
   }
+  mobilePublish.classList.remove('is-dragging');
+}
+for(const type of ['pointerup','pointercancel'])window.addEventListener(type,endMobilePublishDrag);
+mobilePublish.addEventListener('lostpointercapture',endMobilePublishDrag);
+mobilePublish.addEventListener('click',function(e){
+  if(!e.detail||!ignorePublishClick)openView('page-publish');
 });
 
 /* 软键盘弹出时暂时收起底栏，避免它遮挡输入框。 */
