@@ -1,20 +1,34 @@
 @echo off
 setlocal
 chcp 65001 >nul
+set "PYTHONUTF8=1"
 cd /d "%~dp0" || exit /b 1
 
-rem 查找 Git Bash，避免误用 Windows 的 WSL bash.exe。
-set "BASH_PATH=%ProgramFiles%\Git\bin\bash.exe"
-if not exist "%BASH_PATH%" set "BASH_PATH=%LocalAppData%\Programs\Git\bin\bash.exe"
-if not exist "%BASH_PATH%" if not "%ProgramFiles(x86)%"=="" set "BASH_PATH=%ProgramFiles(x86)%\Git\bin\bash.exe"
-if not exist "%BASH_PATH%" for /f "delims=" %%G in ('where git.exe 2^>nul') do if exist "%%~dpG..\bin\bash.exe" set "BASH_PATH=%%~dpG..\bin\bash.exe"
-if not exist "%BASH_PATH%" (
-    echo 找不到 Git Bash。请先安装 Git for Windows，或在已有的 Git Bash 里运行 bash start.sh。
-    pause
-    exit /b 1
-)
+rem 优先复用项目环境，否则用 Python 启动器或 PATH 中的 Python。
+set "PYTHON=.venv\Scripts\python.exe"
+set "PY_ARGS="
+if exist "%PYTHON%" "%PYTHON%" -c "pass" >nul 2>&1 && goto prepare
+set "PYTHON=py.exe"
+set "PY_ARGS=-3"
+"%PYTHON%" %PY_ARGS% -c "import sys; raise SystemExit(sys.version_info < (3, 11))" >nul 2>&1 && goto prepare
+set "PYTHON=python.exe"
+set "PY_ARGS="
+"%PYTHON%" -c "import sys; raise SystemExit(sys.version_info < (3, 11))" >nul 2>&1 && goto prepare
+echo 启动失败：没找到 Python 3.11 或以上版本。请先安装 Python，再打开新的终端重试。
+set "RESULT=1"
+goto done
 
-"%BASH_PATH%" start.sh %*
+:prepare
+"%PYTHON%" %PY_ARGS% -u start.py
 set "RESULT=%ERRORLEVEL%"
+if not "%RESULT%"=="0" goto done
+if "%~1"=="" (
+    ".venv\Scripts\python.exe" -u main.py --open-browser
+) else (
+    ".venv\Scripts\python.exe" -u main.py %*
+)
+set "RESULT=%ERRORLEVEL%"
+
+:done
 if not "%RESULT%"=="0" pause
 exit /b %RESULT%

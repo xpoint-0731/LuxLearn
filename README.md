@@ -1,6 +1,12 @@
-# 知光 LuxLearn v0.3.3
+# 知光 LuxLearn v0.3.4
 
 知光是电子商务课的演示项目。你可以在笔记市场发布、搜索、互换和模拟购买笔记，也可以用已获取的笔记做练习。
+
+## v0.3.4 更新
+
+- Windows 启动脚本直接运行 Python，不再依赖 Git Bash。从 ZIP 解压后即可双击 `start.cmd`。
+- Windows、Linux 和 macOS 共用 `start.py` 检查虚拟环境和依赖。依赖齐全时跳过下载，仍可自动打开浏览器。
+- 前端、后端和 `requirements.txt` 未改动。
 
 ## v0.3.3 更新
 
@@ -14,9 +20,9 @@
 
 ## 本地运行
 
-先安装 Python 3.11 或以上版本。Windows 还需要 Git for Windows。
+先安装 Python 3.11 或以上版本。从 ZIP 解压运行不需要 Git。
 
-- Windows：双击 `start.cmd`。也可以在 Git Bash 中进入项目目录，运行 `bash start.sh`。
+- Windows：双击 `start.cmd`。不需要 Git Bash。
 - Linux、macOS：进入项目目录，运行 `bash start.sh`。
 
 脚本会创建 `.venv`，再检查 `requirements.txt` 中的依赖。依赖齐全时不下载。换电脑后，如果原来的 `.venv` 无法运行，先将其改名备份，再运行脚本重建。
@@ -31,6 +37,7 @@
 
 ## 目录
 
+- `start.cmd`、`start.sh` 和 `start.py`：启动入口与依赖检查。
 - `frontend/index.html`：页面结构和静态资源入口。
 - `frontend/css/`：基础样式 `legacy.css`、知光主题 `lux.css`、练习和小组样式 `learning.css`、手机样式 `mobile.css`。视口宽度不超过 780 px 时应用手机样式。
 - `frontend/js/`：市场、账号、工作台、学习光谱、练习、小组、手机布局和动效。
@@ -43,7 +50,7 @@
 ## 给服务器维护者
 
 1. 备份旧版 `data.json`、`uploads/` 和部署配置。不要用空样例覆盖线上数据。
-2. 将 Git 标签 `v0.3.3` 对应的代码放进新目录，安装依赖。先用备份的副本试运行，再切换正式服务。
+2. 将 `v0.3.4` 的 ZIP 解压到新目录。安装依赖后，先用数据备份的副本试运行，再切换正式服务。
 3. 将旧版数据放进新版的 `storage/`，或设置 `LUX_STORAGE_DIR` 指向已有数据目录。上传文件另存时，设置 `LUX_UPLOAD_DIR`。不要让两个进程同时写入同一份 JSON。
 4. `HOST` 默认为 `127.0.0.1`，`PORT` 默认为 `3000`。沿用现有的反向代理和进程配置。首页、`/assets/`、`/api/` 和 `/up/` 应通过同一站点访问。短信配置可沿用现有环境变量，或在新版项目根目录放置现有的 `sms.conf`。
 5. 页脚补上了旧站显示的备案号。正式上线前，请核对备案号与实际使用的域名是否对应。
