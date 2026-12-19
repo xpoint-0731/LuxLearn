@@ -55,8 +55,9 @@ function prepareMarketHighlights(isDefault){
       esc(first.subject||'笔记')+' · '+(first.type==='swap'?'可互换':'出售')+'</span>'+uiIcon('arrow')+'</button>':'';
     list.innerHTML=notes.slice(0,3).map(function(note,i){
       return '<li><button type="button" data-note="'+encodeURIComponent(note.id)+'"><span class="mobile-rank-number" aria-hidden="true">'+(i+1)+
-        '</span><span class="mobile-rank-title">'+esc(note.title)+'</span><span class="mobile-rank-heat" aria-label="热度 '+esc(note.heat)+'">'+
-        esc(note.heat)+'</span></button></li>';
+        '</span><span class="mobile-rank-title">'+esc(note.title)+'</span><span class="mobile-rank-heat">'+
+        '<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#flame"/></svg>热度 <strong>'+
+        esc(note.heat)+'</strong></span></button></li>';
     }).join('');
   }).catch(function(){
     if(request!==mobileMarketRequest)return;
@@ -205,6 +206,7 @@ function submitNote(){
   btn.disabled=true;btn.textContent='发布中…';
   api('/api/notes',{method:'POST',body:JSON.stringify({
     uid:getUid(),nickName:getNick(),title:title,content:content,
+    practiceText:document.getElementById('p-practice').value.trim(),
     subject:document.getElementById('p-subject').value,
     grade:document.getElementById('p-grade').value,
     track:document.getElementById('p-track').value,
@@ -212,6 +214,7 @@ function submitNote(){
   })}).then(function(){
     document.getElementById('p-title').value='';
     document.getElementById('p-content').value='';
+    document.getElementById('p-practice').value='';
     document.getElementById('p-price').value='';
     document.getElementById('p-track').value='';
     pImages=[];renderImgs();
@@ -253,7 +256,8 @@ function goDetail(id){
     '<span class="tag tag-gray">'+esc(note.subject)+'·'+esc(note.grade)+'</span></div>'+
     '<div class="ntitle" style="font-size:18px;margin-top:8px">'+esc(note.title)+'</div>'+
     '<div class="nmeta" style="margin-top:8px">'+note.time+' · '+note.views+'人看过'+(note.type==='sell'?' · 已售'+note.sold+'份':'')+'</div>'+
-    '<div class="detail-content">'+esc(note.content)+'</div></div>';
+    '<div class="detail-content">'+esc(note.content)+'</div>'+
+    (note.hasPractice==null?'':'<p class="muted">'+(note.hasPractice?'含练习素材，获取后可做题。':'未附练习素材，仅供阅读。')+'</p>')+'</div>';
   html+='<div class="card author-card">'+
     '<div class="avatar2">'+uiIcon('user')+'</div>'+
     '<div style="flex:1"><div style="font-weight:600">'+esc(note.author)+'</div>'+

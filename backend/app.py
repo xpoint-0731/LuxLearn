@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .config import BASE_DIR, FRONTEND_DIR, UPLOAD_DIR
 from .storage import load_db, save_db
+from .quiz_rules import has_evidence, scalar, study_lines
 from .study_light import record_quiz_day, study_light
 import urllib.request  # 用标准库请求本地模型，避免服务器额外装依赖
 try:
@@ -335,11 +336,21 @@ def create_note(payload: dict = Body(...)):
         note["track"] = payload["track"]
     if not note["title"] or not note["content"]:
         return JSONResponse({"error": "标题和简介不能为空"}, status_code=400)
-    bad = _safe(note["title"]) or _safe(note["content"])
+    material = payload.get("practiceText", "")
+    if not isinstance(material, str) or len(material) > 8000:
+        return JSONResponse({"error": "练习素材请填写不超过 8000 字的文字"}, status_code=400)
+    material = material.strip()
+    if material and not any(study_lines(material, _CONCEPT_KW)):
+        return JSONResponse({"error": "请按示例填写一条定义、公式或带解答的例题，也可以留空发布。"}, status_code=400)
+    bad = _safe(note["title"]) or _safe(note["content"]) or _safe(material)
     if bad:
         return JSONResponse({"error": bad}, status_code=400)
     if note_type == "sell" and note["price"] <= 0:
         return JSONResponse({"error": "售卖笔记需填写正确价格"}, status_code=400)
+    # 独立保存，避免在市场列表、搜索和小组接口中公开练习素材。标记区分旧版混合文本。
+    note["hasPractice"] = bool(material)
+    if material:
+        db.setdefault("practiceTexts", {})[note["id"]] = material
     db["notes"].insert(0, note)
     user["points"] += 10  # 发布奖励积分
     save_db(db)
@@ -354,6 +365,7 @@ def delete_note(note_id: str, payload: dict = Body(...)):
         if n["id"] == note_id:
             if n.get("authorUid") != uid:
                 return JSONResponse({"error": "只有发布者能删除这条笔记"}, status_code=403)
+            db.get("practiceTexts", {}).pop(note_id, None)
             db["notes"].pop(i)
             save_db(db)
             return {"ok": True}
@@ -603,7 +615,8 @@ def get_me(uid: str, nick: str = ""):
     _annotate_plans(my_plans)
     owned_set = set(user.get("owned", []))
     owned_notes = [{"id": n["id"], "title": n.get("title", ""),
-                    "subject": n.get("subject", "")}
+                    "subject": n.get("subject", ""),
+                    "hasPractice": n["hasPractice"] if "hasPractice" in n else any(study_lines(n.get("content") or "", _CONCEPT_KW))}
                    for n in db["notes"] if n["id"] in owned_set]
     weak = sorted(user.get("weakPoints", {}).items(),
                   key=lambda kv: (-kv[1]["wrong"], -kv[1]["total"]))
@@ -1020,6 +1033,7 @@ def admin_delete_note(note_id: str, payload: dict = Body(...)):
         return JSONResponse({"error": "无权限"}, status_code=403)
     for i, n in enumerate(db["notes"]):
         if n["id"] == note_id:
+            db.get("practiceTexts", {}).pop(note_id, None)
             db["notes"].pop(i)
             save_db(db)
             return {"ok": True}
@@ -1732,45 +1746,16 @@ def _ai_quiz_kp(line, subject):
         # 必须是纯中文/字母数字概念名，不能是带符号的公式片段
         if name and _re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9]+", name) and len(name) >= 2:
             return name
+    label = _re.split("[:：]", line, maxsplit=1)
+    if len(label) == 2 and 2 <= len(label[0]) <= 22:
+        return label[0]
     return subject or "综合"
 
 
-def _ai_quiz_from_note(note, difficulty=1):
-    """确定式「笔记驱动」出题（混合题型）：选择题（本地秒判）+ 简答题。
-    选择题答案取自笔记原文，干扰项取笔记其他真实概念行，保证正确、无幻觉、有辨析价值；
-    简答题分 calc（计算类，严格判分）与 recite（叙述类，宽松判分）。
-    difficulty 1/2/3：掌握度越高越减少题干提示，防止背答案。"""
+def _ai_quiz_from_note(note, difficulty=1, lines=None):
+    """仅从已识别的知识点和有解例题组题，不让学生复述未知文本。"""
     subject = note.get("subject", "")
-    content = (note.get("content") or "").strip()
-    raw_lines = [l.strip() for l in content.splitlines() if l.strip()]
-    # 分类扫描笔记行
-    # 结构化标签白名单：知识点行必须以这些标签开头，避免把标题/残句当成知识点
-    _STRUCT_TAG = ("定义", "公式", "定理", "性质", "法则", "原理", "结论", "引理",
-                   "典型题型", "离散型", "连续型", "注意", "说明", "推论")
-    kp_lines, concept_lines, examples = [], [], []
-    for idx, rl in enumerate(raw_lines):
-        core = _re.sub(r"^\s*\d+[.、)]\s*", "", rl)   # 去掉行首编号
-        if len(core) < 12:
-            continue
-        # 跳过各种标题行：第X章 / 【第X章】 / 【易错提醒】 / 含"笔记/复习"的大标题
-        if _re.match(r"^[【\[]?第?[一二三四五六七八九十\d]+[章节篇]", core):
-            continue
-        if core.startswith(("【", "[")) and ("】" in core or "]" in core):
-            continue
-        if idx == 0 and any(k in core for k in ("笔记", "复习")) and ("（" in core or "(" in core):
-            continue  # 首行标题（如"概率论…期末复习笔记（…）"）
-        # 结构化标签：行首标签，或冒号前的短头部含标签（兼容"导数定义：""链式法则："）
-        head = _re.split(r"[:：]", core)[0][:14]
-        tagged = any(core.startswith(t) for t in _STRUCT_TAG) or any(t in head for t in _STRUCT_TAG)
-        # 形如" · 二项分布 B(n,p)：..." 的子项也算
-        tagged = tagged or bool(_re.match(r"^[·•\-\*]\s*\S+[:：]", core))
-        if ("例" in core and ("解" in core or "求" in core)) or (core.startswith("例") and len(core) > 12):
-            examples.append(core)
-        elif tagged and 14 <= len(core) <= 120:
-            kp_lines.append(core)
-        elif any(k in core for k in _CONCEPT_KW) and 12 <= len(core) <= 90 and "。" in core:
-            concept_lines.append(core)
-    choice_pool = list(dict.fromkeys(kp_lines + concept_lines))  # 去重保序
+    choice_pool, examples = lines or study_lines(note.get("content") or "", _CONCEPT_KW)
     qs, seen_kp = [], set()
 
     def _make_choice(correct_line):
@@ -1787,14 +1772,14 @@ def _ai_quiz_from_note(note, difficulty=1):
         options = ["%s. %s" % (chr(ord("A") + i), opts[i]) for i in range(len(opts))]
         _row = _kp_match(kp, correct_line)
         return {"id": "q", "type": "choice",
-                "stem": "🔍 概念辨析：下列关于「%s」的表述，哪一条是正确的？" % kp,
+                "stem": "下列哪一项是笔记中对「%s」的说明？" % kp,
                 "options": options, "answer": letter, "kp": kp,
                 "explanation": "正确表述（来自你的笔记）：%s" % correct_line,
                 "terms": (_row or {}).get("terms", []),
                 "errors": (_row or {}).get("errors", []),
                 "difficulty": difficulty}
 
-    # ---- 选择题①：概念辨析（保证 2 道）----
+    # 最多两道概念辨析；没有足够的选项就跳过。
     for cl in choice_pool:
         kp = _ai_quiz_kp(cl, subject)
         if kp in seen_kp:
@@ -1807,92 +1792,31 @@ def _ai_quiz_from_note(note, difficulty=1):
         if len([q for q in qs if q["type"] == "choice"]) >= 2:
             break
 
-    # ---- 选择题②：数值计算题（若例题能提取整数结论）----
-    for ex in examples:
-        nums = _re.findall(r"=\s*(-?\d+(?:\.\d+)?)", ex)
-        if not nums:
-            continue
-        try:
-            val = float(nums[-1])
-        except Exception:
-            continue
-        if not (1 <= abs(val) <= 999 and val == int(val)):
-            continue
-        iv = int(val)
-        dist = []
-        for d in (iv + 1, iv - 1, iv * 2, iv + 2, iv - 2):
-            if d != iv and d not in dist and 0 <= d <= 999:
-                dist.append(d)
-        if len(dist) < 3:
-            continue
-        dist = dist[:3]
-        problem = _re.split(r"解[:：]|答[:：]", ex)[0]
-        problem = _re.sub(r"^例\s*\d*\s*[:：]?\s*", "", problem).strip(" 。.。、")
-        if len(problem) < 6:
-            continue
-        opts = [iv] + dist
-        random.shuffle(opts)
-        letter = chr(ord("A") + opts.index(iv))
-        options = ["%s. %d" % (chr(ord("A") + i), opts[i]) for i in range(len(opts))]
-        sol = _re.split(r"解[:：]|答[:：]", ex)[-1].strip() or ex
-        kp = _ai_quiz_kp(ex, subject)
-        seen_kp.add(kp)
-        _row = _kp_match(kp, ex)
-        qs.append({"id": "q", "type": "choice",
-                   "stem": "🧮 计算题：%s（先自己算，再选答案）" % problem,
-                   "options": options, "answer": letter, "kp": kp,
-                   "explanation": "笔记解法：%s" % sol,
-                   "terms": (_row or {}).get("terms", []),
-                   "errors": (_row or {}).get("errors", []),
-                   "difficulty": difficulty})
-        break
-
-    # ---- 简答题：例题（calc）/ 概念叙述（recite）----
-    for ex in examples:
+    # 同一道例题只出一次，不从题干中的已知条件猜答案。
+    for problem, solution in examples:
         if len(qs) >= 5:
             break
-        prob = _re.split(r"解[:：]|答[:：]", ex)[0].strip(" 例。.0123456789、")
-        if len(prob) < 6:
-            continue
-        sol = _re.split(r"解[:：]|答[:：]", ex)[-1].strip() or ex
-        kp = _ai_quiz_kp(ex, subject)
-        if kp in seen_kp:
-            kp = subject or "综合"
-        seen_kp.add(kp)
-        _row = _kp_match(kp, ex)
-        qs.append({"id": "q", "type": "saq", "grade": "calc",
-                   "stem": "📐 计算/解答题：先自己动手做，再对照笔记核对——\n" + prob,
-                   "answer": "笔记解法参考：" + sol, "kp": kp, "explanation": sol,
-                   "terms": (_row or {}).get("terms", []),
-                   "errors": (_row or {}).get("errors", []),
+        kp = _ai_quiz_kp(problem, subject)
+        qs.append({"id": "q", "type": "saq", "grade": "calc", "stem": problem,
+                   "answer": solution, "kp": kp, "explanation": solution,
                    "difficulty": difficulty})
 
-    for cl in kp_lines + concept_lines:
+    for cl in choice_pool:
         if len(qs) >= 5:
             break
         kp = _ai_quiz_kp(cl, subject)
         if kp in seen_kp:
             continue
         seen_kp.add(kp)
-        if difficulty >= 2:
-            tail = "的条件与结论，完整叙述，不要看笔记。" if "定理" in cl else "的定义、条件与典型用法。"
-        else:
-            tail = "的条件与结论，并说明其几何意义或适用场景。" if "定理" in cl else "的含义与用法，并举例说明。"
+        tail = "的条件与结论。" if "定理" in cl else "的含义。"
         _row = _kp_match(kp, cl)
         qs.append({"id": "q", "type": "saq", "grade": "recite",
-                   "stem": "📝 简答题：请用自己的话叙述「%s」%s" % (kp, tail),
+                   "stem": "请用自己的话叙述「%s」%s" % (kp, tail),
                    "answer": "笔记原文：" + cl, "kp": kp, "explanation": cl,
                    "terms": (_row or {}).get("terms", []),
                    "errors": (_row or {}).get("errors", []),
                    "difficulty": difficulty})
 
-    qs = qs[:5]
-    if not qs:  # 笔记没有结构化知识点时，退化为「复述/讲解」式复习题
-        for i, l in enumerate(raw_lines[:4]):
-            qs.append({"id": "q%d" % i, "type": "saq", "grade": "recite",
-                       "stem": "📝 复习题：合上笔记，凭记忆复述下面这段，再对照原文查漏——\n" + l[:120],
-                       "answer": "笔记原文：" + l, "kp": subject or "综合", "explanation": l,
-                       "terms": [], "errors": [], "difficulty": difficulty})
     return qs
 
 
@@ -1906,10 +1830,11 @@ def _ai_quiz_prompt(title, subject, content):
         "1）题目必须来自笔记正文内容，不得凭空编造；优先出计算题、概念辨析题、定理应用题。\n"
         "2）至少 2 道为选择题（带 A-D 选项），其余可为简答题/计算题。\n"
         "3）每题给出标准答案、所属知识点(kp)、以及简要解析。\n"
-        "4）严格按下面的格式输出，不要输出任何其他内容：\n\n"
+        "4）每题必须逐字摘录一段至少 8 字的笔记依据。知识点名称须同时出现在题干与依据中。\n"
+        "5）严格按下面的格式输出，不要输出任何其他内容：\n\n"
         "【题1】\n题型：选择题\n题干：<题干>\n选项：A. <选项1> B. <选项2> C. <选项3> D. <选项4>\n"
-        "答案：<正确选项字母，如 B>\n知识点：<知识点>\n解析：<解析>\n\n"
-        "【题2】\n题型：简答题\n题干：<题干>\n答案：<标准答案>\n知识点：<知识点>\n解析：<解析>\n\n"
+        "答案：<正确选项字母，如 B>\n知识点：<知识点>\n依据：<原文摘录>\n解析：<解析>\n\n"
+        "【题2】\n题型：简答题\n题干：<题干>\n答案：<标准答案>\n知识点：<知识点>\n依据：<原文摘录>\n解析：<解析>\n\n"
         "（依此格式共 4 题）\n\n"
         "笔记标题：《%s》%s\n笔记正文：\n%s" % (title, subj_hint, content[:1400]))
 
@@ -1922,7 +1847,7 @@ def _ai_parse_quiz(text):
     blocks = _re.split(r"【题\d+】", text)
     out = []
     qid = 0
-    fld = lambda b, key: _re.search(r"%s[:：]\s*(.+?)(?=\n*(?:题型|题干|选项|答案|知识点|解析|【)|\Z)" % key, b, _re.S)
+    fld = lambda b, key: _re.search(r"%s[:：]\s*(.+?)(?=\n*(?:题型|题干|选项|答案|知识点|依据|解析)[:：]|【|\Z)" % key, b, _re.S)
     for b in blocks:
         b = b.strip()
         if len(b) < 8:
@@ -1936,7 +1861,9 @@ def _ai_parse_quiz(text):
         expl = em.group(1).strip() if em else ""
         if not stem or not answer:
             continue
-        q = {"id": "q%d" % qid, "kp": kp, "explanation": expl}
+        evidence = fld(b, "依据")
+        q = {"id": "q%d" % qid, "kp": kp, "explanation": expl,
+             "evidence": evidence.group(1).strip() if evidence else ""}
         if "选择" in typ:
             q["type"] = "choice"
             q["stem"] = stem
@@ -1955,8 +1882,6 @@ def _ai_parse_quiz(text):
             q["type"] = "saq"
             q["stem"] = stem
             q["answer"] = answer
-        if q["type"] == "choice" and len(q["options"]) < 2:
-            q["type"] = "saq"  # 选项解析失败时降级为简答题，保证不丢题
         out.append(q)
         qid += 1
     return out
@@ -1964,7 +1889,7 @@ def _ai_parse_quiz(text):
 
 @app.post("/api/ai/quiz/generate")
 def quiz_generate(payload: dict = Body(...)):
-    """笔记驱动出题：模型优先 + 质量路由。不合格自动降级到笔记题库，命中率记入 aiStats。"""
+    """只从可用素材出题。模型不可用或缺少依据时，改用规则题。"""
     db = load_db()
     uid = payload.get("uid", "")
     if not uid or uid not in db.get("users", {}):
@@ -1974,10 +1899,14 @@ def quiz_generate(payload: dict = Body(...)):
     if not note:
         return JSONResponse({"error": "你还没有已购买的笔记，先去集市买/换一份再来抽查"},
                             status_code=400)
-    content = (note.get("content") or "").strip()
-    if len(content) < 20:
-        return JSONResponse({"error": "这份笔记正文太短，暂无法据此出题"}, status_code=400)
-    # 难度递进：掌握越好，提示越少（靠间隔重复推进，而非一味加题量）
+    material = (db.get("practiceTexts", {}).get(note["id"], "")
+                if "hasPractice" in note else note.get("content", ""))
+    points, examples = study_lines(material or "", _CONCEPT_KW)
+    content = "\n".join(points + [f"例：{problem} 解：{solution}" for problem, solution in examples])
+    if not content:
+        return {"ok": False, "reason": "no_material",
+                "message": "这份笔记缺少可出题的知识点或带解答的例题。简介和图片不能直接出题。"}
+    # 保留旧版掌握度分档，用于练习统计。
     wp = user.get("weakPoints") or {}
     tot = sum((e.get("total", 0) or 0) for e in wp.values())
     acc = (1 - sum((e.get("wrong", 0) or 0) for e in wp.values()) / tot) if tot else 0.5
@@ -1985,24 +1914,22 @@ def quiz_generate(payload: dict = Body(...)):
     prompt = _ai_quiz_prompt(note["title"], note.get("subject", ""), content)
     sys_q = ("你是只负责大学数学复习督学的 AI 教练，严格按用户要求的格式输出题目，"
              "不闲聊、不解释、不加多余内容。")
-    questions, raw = [], ""
-    for temp in (0.45, 0.3):
-        try:
-            raw = _ai_call_model(
-                [{"role": "system", "content": sys_q},
-                 {"role": "user", "content": prompt}],
-                temperature=temp, repeat_penalty=1.2, max_tokens=900)
-        except Exception:
-            raw = ""
-        parsed_raw = _guard.normalize_quiz_text(raw) if _guard else raw
-        questions = _ai_parse_quiz(parsed_raw)
-        if len(questions) >= 2:
-            break
-    quality = _ai_quiz_quality(questions, note, content)
+    try:
+        raw = _ai_call_model(
+            [{"role": "system", "content": sys_q}, {"role": "user", "content": prompt}],
+            temperature=0.3, repeat_penalty=1.2, max_tokens=900, timeout=12)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError):
+        raw = ""
+    if not isinstance(raw, str):
+        raw = ""
+    questions = _ai_parse_quiz(_guard.normalize_quiz_text(raw) if _guard else raw)
+    quality = _ai_quiz_quality(questions, note, content[:1400])
+    if not raw.strip():
+        quality["reasons"] = ["model_unavailable"]
     source = "ai" if quality["pass"] else "note"
     if not quality["pass"]:
-        # 质量不达标：降级到笔记确定式题库，保证题目可判、答案可靠
-        questions = _ai_quiz_from_note(note, difficulty)
+        # 模型不可用或有题目缺少原文依据时，改用笔记规则题。
+        questions = _ai_quiz_from_note(note, difficulty, (points, examples))
     # 每题绑定知识点得分点，供简答题部分给分与错因归类
     for q in questions:
         row = _kp_match(q.get("kp", ""), (q.get("stem") or "") + (q.get("answer") or ""))
@@ -2010,11 +1937,15 @@ def quiz_generate(payload: dict = Body(...)):
             q.setdefault("terms", row["terms"])
             q.setdefault("errors", row["errors"])
         if q.get("type") == "saq" and "grade" not in q:
-            q["grade"] = ("calc" if any(k in (q.get("stem", "") + q.get("answer", ""))
-                                        for k in ("计算", "求", "∫", "lim", "=")) else "recite")
+            q["grade"] = ("calc" if scalar(q.get("answer", "")) is not None or
+                          any(k in q.get("stem", "") for k in ("计算", "求", "∫", "lim")) else "recite")
         q["difficulty"] = difficulty
     if not questions:
         return {"ok": False, "error": "这份笔记暂无法据此出题，换一份试试"}
+    # 推理期间可能有其他操作保存了数据，不把调用前的快照写回。
+    db = load_db()
+    if not _ai_quiz_note(db, uid, note["id"]):
+        return JSONResponse({"error": "这份笔记已不可用，请重新选择。"}, status_code=400)
     stats = db.setdefault("aiStats", {"gen": 0, "aiHit": 0, "fallback": 0,
                                       "qualitySum": 0.0, "qualityN": 0, "byReason": {}})
     stats["gen"] = stats.get("gen", 0) + 1
@@ -2031,7 +1962,7 @@ def quiz_generate(payload: dict = Body(...)):
         q["id"] = "q%d" % i
     quiz = {"id": _uid(), "uid": uid, "noteId": note["id"],
             "noteTitle": note["title"], "subject": note.get("subject", ""),
-            "ts": _now(), "questions": questions}
+            "source": source, "ts": _now(), "questions": questions}
     db["quizzes"] = [q for q in db.get("quizzes", []) if not (q["uid"] == uid and q["noteId"] == note["id"])]
     db["quizzes"].append(quiz)
     save_db(db)
@@ -2040,7 +1971,13 @@ def quiz_generate(payload: dict = Body(...)):
             "quality": {"score": quality["score"], "pass": quality["pass"],
                         "reasons": quality["reasons"], "difficulty": difficulty,
                         "trace": quality["trace"], "struct": quality["struct"]},
-            "questions": questions}
+            "questions": _question_previews(questions)}
+
+
+def _question_previews(questions):
+    # 答案、原文和解析只在交卷时返回。
+    return [{k: q[k] for k in ("id", "type", "stem", "options", "kp", "grade") if k in q}
+            for q in questions]
 
 
 @app.post("/api/ai/quiz/grade")
@@ -2059,9 +1996,10 @@ def quiz_grade(payload: dict = Body(...)):
     wb = db.setdefault("wrongbook", {}).setdefault(uid, [])
     results = []
     for q in quiz["questions"]:
-        ua = answers.get(q["id"], "")
+        ua = str(answers.get(q["id"], "")).strip()
         if q["type"] == "choice":
-            correct = _ai_norm_choice(ua) == _ai_norm_choice(q["answer"])
+            choice = _ai_norm_choice(ua)
+            correct = bool(choice) and choice == _ai_norm_choice(q["answer"])
             det = {"score": 100 if correct else 0,
                    "reason": "ok" if correct else "wrong_choice",
                    "reasonText": "选对了" if correct else "选错了，对照解析回看笔记",
@@ -2070,17 +2008,29 @@ def quiz_grade(payload: dict = Body(...)):
         else:
             det = _ai_grade_detail(q, ua)
             correct = det["correct"]
+        results.append({"qid": q["id"], "type": q["type"], "correct": correct,
+                        "score": det["score"], "reason": det["reason"],
+                        "reasonText": det["reasonText"], "missTerms": (det.get("miss") or [])[:4],
+                        "correctAnswer": q["answer"], "evidence": q.get("evidence", ""), "explanation": q.get("explanation", "")})
+        if correct is None:  # 需自查，不计入错题、掌握度或奖励的分母。
+            continue
         kp = q.get("kp") or "综合"
         e = wp.setdefault(kp, {"wrong": 0, "total": 0, "last": today})
         e["total"] += 1
-        # 重练题携带原始 qid/noteId，用它精确匹配错题本条目
+        # 重练题沿用原始笔记与题号，保留旧记录的字段。
         m_qid = q.get("origQid") or q["id"]
         m_nid = q.get("origNoteId") or quiz.get("noteId", "")
-        exist = next((w for w in wb if w.get("qid") == m_qid and w.get("noteId") == m_nid), None)
+        # 每组题都从 q0 开始；同一笔记再次组题时，不能把不同题的错题记录合并。
+        exist = next((w for w in wb if w.get("noteId") == m_nid
+                      and w.get("stem") == q["stem"] and w.get("type", "saq") == q["type"]), None)
         if not correct:
             e["wrong"] += 1
             e["last"] = today
             if exist:
+                # 随机选项可能在新一轮中换位，重练应使用本次对应的答案。
+                for key in ("options", "answer", "grade", "explanation", "evidence"):
+                    if key in q:
+                        exist[key] = q[key]
                 exist["wrong"] = exist.get("wrong", 0) + 1
                 exist["last"] = today
                 exist["ok"] = 0
@@ -2093,6 +2043,7 @@ def quiz_grade(payload: dict = Body(...)):
                 w = {"qid": m_qid, "type": q.get("type", "saq"), "stem": q.get("stem", ""),
                      "options": q.get("options", []), "answer": q.get("answer", ""),
                      "explanation": q.get("explanation", ""), "kp": kp,
+                     "grade": q.get("grade"), "evidence": q.get("evidence", ""),
                      "noteId": m_nid, "noteTitle": quiz.get("noteTitle", ""),
                      "wrong": 1, "ts": _now(), "last": today, "ok": 0,
                      "score": det["score"], "reason": det["reason"],
@@ -2114,10 +2065,6 @@ def quiz_grade(payload: dict = Body(...)):
                     gk[kp] = {"level": lv,
                               "nextReviewAt": (_date.today() + _td(days=7)).isoformat(),
                               "ts": _now()}
-        results.append({"qid": q["id"], "type": q["type"], "correct": bool(correct),
-                        "score": det["score"], "reason": det["reason"],
-                        "reasonText": det["reasonText"], "missTerms": (det.get("miss") or [])[:4],
-                        "correctAnswer": q["answer"], "explanation": q.get("explanation", "")})
     for kp, e in wp.items():
         t = e.get("total", 0) or 1
         e["rate"] = round(e.get("wrong", 0) / t, 2)
@@ -2128,7 +2075,7 @@ def quiz_grade(payload: dict = Body(...)):
     # 闯关铜板奖励：按本次正确率发放（全对30，按比例递减，最低5），同一题集只发一次防刷
     coin_reward = 0
     if not quiz.get("coinClaimed"):
-        qn = len(results)
+        qn = sum(r["correct"] is not None for r in results)
         cc = sum(1 for r in results if r["correct"])
         if qn:
             coin_reward = max(5, round(30 * cc / qn)) if cc else 0
@@ -2137,7 +2084,7 @@ def quiz_grade(payload: dict = Body(...)):
             quiz["coinClaimed"] = True
             quiz["coinReward"] = coin_reward
     # 要作答整组才点亮；答错也计为练习，同一天不累加。
-    if quiz["questions"] and all(str(answers.get(q["id"]) or "").strip() for q in quiz["questions"]):
+    if quiz["questions"] and all(str(answers.get(q["id"], "")).strip() for q in quiz["questions"]):
         record_quiz_day(user, today)
     save_db(db)
     weak = sorted(wp.items(), key=lambda kv: (-kv[1]["wrong"], -kv[1]["total"]))
@@ -2201,6 +2148,8 @@ def quiz_redo(payload: dict = Body(...)):
                   "options": w.get("options", []), "answer": w.get("answer", ""),
                   "kp": w.get("kp", "综合"), "explanation": w.get("explanation", ""),
                   "terms": w.get("terms", []), "errors": w.get("errors", []),
+                  "grade": w.get("grade") or ("calc" if "计算" in w.get("stem", "") or scalar(w.get("answer", "")) is not None else "recite"),
+                  "evidence": w.get("evidence", ""),
                   "origNoteId": w.get("noteId", ""), "origQid": w.get("qid", "")}
                  for i, w in enumerate(items)]
     quiz = {"id": _uid(), "uid": uid, "noteId": "__redo__", "noteTitle": "错题重练",
@@ -2209,7 +2158,7 @@ def quiz_redo(payload: dict = Body(...)):
     save_db(db)
     return {"ok": True, "quizId": quiz["id"], "noteTitle": "错题重练",
             "subject": "", "source": "redo", "dueCount": due_cnt,
-            "totalCount": total_cnt, "questions": questions}
+            "totalCount": total_cnt, "questions": _question_previews(questions)}
 
 
 def _kp_subject(kp):
@@ -2320,14 +2269,12 @@ def _ai_norm_choice(ans):
     """从答案串中提取选项字母（兼容 'B' / 'b.' / '（B）' / '(B)' 等写法）。"""
     if not ans:
         return ""
-    m = _re.search(r"[A-Da-d]", ans)
-    return m.group(0).upper() if m else (ans or "").strip()
+    m = _re.fullmatch(r"[（(]?\s*([A-Da-d])\s*[）).、。]?", str(ans).strip())
+    return m.group(1).upper() if m else ""
 
 
 def _ai_quiz_quality(questions, note, content=""):
-    """给模型产出的题目打质量分（0~100）。
-    低于 60 分 / 选择题不足 / 结构不完整时，降级到笔记确定式题库，避免小模型胡编。
-    这是「AI 到底贡献了多少」的量化依据：每次生成都记入 aiStats。"""
+    """评分只用于统计，不能抵消任何一道题的结构或依据缺失。"""
     if not questions:
         return {"score": 0, "pass": False, "reasons": ["no_questions"],
                 "struct": 0, "trace": 0, "choice": 0}
@@ -2337,48 +2284,34 @@ def _ai_quiz_quality(questions, note, content=""):
         reasons.append("too_few")
     if n > 6:
         reasons.append("too_many")
-    stru, choice_n, stems = [], 0, set()
+    src = content or (note.get("content") or "")
+    stems = set()
+    valid = trace = choice_n = 0
     for q in questions:
         if not isinstance(q, dict):
-            stru.append(0)
             continue
         stem = (q.get("stem") or "").strip()
         ans = (q.get("answer") or "").strip()
-        ok = len(stem) >= 8 and bool(ans)
+        ok = (len(stem) >= 8 and stem not in stems and ans and q.get("explanation")
+              and q.get("type") in ("choice", "saq"))
+        stems.add(stem)
         if q.get("type") == "choice":
             choice_n += 1
             opts = q.get("options") or []
-            a = _ai_norm_choice(ans)
-            ok = ok and len(opts) >= 4 and a in ("A", "B", "C", "D")
-        if stem and stem in stems:
-            ok = False
-        if stem:
-            stems.add(stem)
-        stru.append(1 if ok else 0)
-    struct_rate = sum(stru) / len(stru)
-    if struct_rate < 0.8:
+            ok = (ok and len(opts) == 4 and _ai_norm_choice(ans)
+                  and all(o.startswith(k + ". ") and o[3:].strip() for k, o in zip("ABCD", opts))
+                  and len({o[3:].strip() for o in opts}) == 4)
+        valid += bool(ok)
+        trace += has_evidence(q, src)
+    if valid != n:
         reasons.append("structure")
-    if choice_n < 1:
+    if not choice_n:
         reasons.append("no_choice")
-    # 可溯源性：题目至少有一半能在笔记正文里找到依据，抑制幻觉
-    src = content or (note.get("content") or "")
-    trace = 0
-    for q in questions:
-        kp = (q.get("kp") or "") if isinstance(q, dict) else ""
-        stem = (q.get("stem") or "") if isinstance(q, dict) else ""
-        if (kp and kp in src) or _longest_common_substring(stem[:80], src) >= 4:
-            trace += 1
-    trace_rate = trace / n
-    if trace_rate < 0.5:
+    if trace != n:
         reasons.append("off_note")
-    score = round(100 * (0.45 * struct_rate + 0.25 * min(n / 4.0, 1.0)
-                         + 0.30 * trace_rate), 1)
-    ok = score >= 60 and choice_n >= 1 and struct_rate >= 0.75
-    if not ok and not reasons:
-        reasons.append("low_score")
-    return {"score": score, "pass": ok, "reasons": reasons,
-            "struct": round(struct_rate, 2), "trace": round(trace_rate, 2),
-            "choice": choice_n}
+    score = round(100 * (0.45 * valid / n + 0.25 * min(n / 4, 1) + 0.30 * trace / n), 1)
+    return {"score": score, "pass": not reasons, "reasons": reasons,
+            "struct": round(valid / n, 2), "trace": round(trace / n, 2), "choice": choice_n}
 
 
 def _sm2_update(w, quality):
@@ -2415,12 +2348,25 @@ def _due_review(w):
 def _ai_grade_detail(q, ua):
     """简答题按「知识点得分点」拆解判分：部分给分 + 错因归类。
     得分点优先取结构化知识点表 _KP_TABLE，其次题面绑定 terms 与通用数学术语/符号/数值。"""
-    ua = (ua or "").strip()
+    ua = str(ua).strip()
+    ref = q.get("answer") or ""
+    mode = q.get("grade", "recite")
+    if mode == "calc":
+        expected, given = scalar(ref), scalar(ua)
+        if expected is None or (given is None and ua):
+            return {"correct": None, "score": None, "reason": "review",
+                    "reasonText": "无法可靠比较这个算式，请对照参考答案自行核对。", "hit": [], "miss": []}
+        correct = expected == given
+        return {"correct": correct, "score": 100 if correct else 0,
+                "reason": "ok" if correct else "wrong_value",
+                "reasonText": "数值结论正确" if correct else "数值结论不符，请检查计算过程。",
+                "hit": [], "miss": []}
+    if ua and ua == ref.removeprefix("笔记原文：").strip():
+        return {"correct": True, "score": 100, "reason": "ok",
+                "reasonText": "与参考答案一致", "hit": [], "miss": []}
     if len(ua) < 6:
         return {"correct": False, "score": 0, "reason": "too_short",
                 "reasonText": "答得太短，没有展开说明", "hit": [], "miss": []}
-    mode = q.get("grade", "recite")
-    ref = (q.get("answer") or q.get("stem") or "")
     row = _kp_match(q.get("kp", ""), ref)
     terms = [t for t in (q.get("terms") or [])]
     if row:
@@ -2438,33 +2384,17 @@ def _ai_grade_detail(q, ua):
     hit = [t for t in terms if t in ua]
     miss = [t for t in terms if t not in ua]
     ratio = (len(hit) / len(terms)) if terms else 0.0
-    # 计算类：先核对数值结论，避免「写对术语但算错数」被判对
-    if mode == "calc":
-        nums = _re.findall(r"[)=]\s*-?\d+(?:\.\d+)?", ref)
-        ans_val = nums[-1] if nums else None
-        if ans_val is not None:
-            if ans_val in ua:
-                return {"correct": True, "score": max(60, round(60 + 40 * ratio)),
-                        "reason": "ok", "reasonText": "数值结论正确", "hit": hit, "miss": miss}
-            return {"correct": False, "score": round(40 * ratio), "reason": "wrong_value",
-                    "reasonText": "数值结论不对，参考应为 " + ans_val, "hit": hit, "miss": miss}
     lcs = _longest_common_substring(ref, ua)
-    if mode == "recite" and lcs >= 10:
+    if lcs >= 10:
         return {"correct": True, "score": 90, "reason": "ok",
                 "reasonText": "复述到笔记关键句", "hit": hit, "miss": miss}
-    passed = (ratio >= 0.30) if mode == "recite" else (ratio >= 0.50)
-    if mode == "recite" and hit and lcs >= 6:
-        passed = True
-    if not terms:
-        passed = len(ua) >= 24 or lcs >= 8
+    passed = (ratio >= 0.30 or (bool(hit) and lcs >= 6)) if terms else lcs >= 8
     if passed:
         return {"correct": True, "score": (max(50, round(100 * ratio)) if terms else 75),
                 "reason": "ok", "reasonText": "抓住关键得分点", "hit": hit, "miss": miss}
     reason, text = "missing_term", "漏掉关键得分点：" + "、".join(miss[:3])
     if ratio == 0:
         reason, text = "off_topic", "没答到知识点上，建议回看笔记原文"
-    elif mode == "calc":
-        reason, text = "incomplete", "步骤不完整，还差：" + "、".join(miss[:3])
     errs = (row or {}).get("errors", [])
     if errs:
         text += "；易错提醒：" + errs[0]
@@ -2476,7 +2406,7 @@ def _ai_grade_detail(q, ua):
 _REASON_LABEL = {
     "ok": "已掌握", "too_short": "答得太简略", "wrong_choice": "概念混淆",
     "wrong_value": "数值算错", "missing_term": "漏得分点", "off_topic": "答非所问",
-    "incomplete": "步骤不全",
+    "incomplete": "步骤不全", "review": "请自查",
 }
 _orig_ai_grade_detail = _ai_grade_detail
 
@@ -2488,34 +2418,8 @@ def _ai_grade_detail(q, ua):
 
 
 def _ai_grade_saq(q, ua):
-    """兼容旧调用：只返回布尔值，判分细节见 _ai_grade_detail。"""
-    ua = (ua or "").strip()
-    if len(ua) < 6:
-        return False
-    mode = q.get("grade", "recite")
-    ref = (q.get("answer") or q.get("stem") or "")
-    keys = set(t for t in _MATH_TERMS if t in ref)
-    for ch in "ξ∫lim±√∑∏λΔ∂":
-        if ch in ref:
-            keys.add(ch)                                     # 关键数学符号
-    for n in _re.findall(r"x\s*=\s*-?\d+", ref):
-        keys.add(n)                                          # 参考里出现的数值结论（如 x=1）
-    if mode == "calc":
-        # 提取参考中的结论数值（最后一个等号后的数，如 f'(1)=2 → '2'）
-        nums = _re.findall(r"[)=]\s*-?\d+(?:\.\d+)?", ref)
-        ans_val = nums[-1] if nums else None
-        if ans_val is not None:
-            return ans_val in ua                              # 计算题：写出正确结论数值即算对
-        # 无明确数值结论（如证明/推导题）：按术语命中率 / 原文片段判
-        if not keys:
-            return len(ua) >= 24 or _longest_common_substring(ref, ua) >= 8
-        return (sum(1 for k in keys if k in ua) / len(keys)) >= 0.34
-    # recite（叙述/解释/复述）：宽松
-    if _longest_common_substring(ref, ua) >= 10:
-        return True                                          # 抄录了原文关键句 → 对
-    if keys and any(k in ua for k in keys) and len(ua) >= 12:
-        return True                                          # 命中核心术语且写了一定篇幅 → 对
-    return False
+    """兼容旧调用，只返回明确判对的结果。"""
+    return _ai_grade_detail(q, ua)["correct"] is True
 
 
 # ---------- 真实账号：手机号 + 短信验证码登录 ----------

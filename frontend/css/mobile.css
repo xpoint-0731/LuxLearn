@@ -95,6 +95,9 @@ button { -webkit-tap-highlight-color: transparent; }
   scroll-margin-block-start: 70px;
 }
 .stage:focus-visible { outline-offset: -2px; }
+/* 不移动页面容器，否则详情操作栏等 fixed 元素会短暂跟随正文滚动。 */
+@keyframes mobile-page-in { from { opacity: .45; } to { opacity: 1; } }
+.page.on.route-fallback { animation: mobile-page-in 180ms var(--motion-out); }
 
 .mobile-tabs {
   position: fixed; z-index: 26; inset: auto 0 0; margin-inline: auto;
@@ -128,8 +131,8 @@ button { -webkit-tap-highlight-color: transparent; }
   white-space: nowrap; overflow: hidden; touch-action: none; user-select: none; cursor: grab;
   border: 0; border-radius: 13px; background: var(--solid); color: var(--solid-text);
   box-shadow: var(--mobile-shadow-float); font-weight: 750;
-  opacity: 0; visibility: hidden; pointer-events: none; translate: 0 12px;
-  transition: opacity 190ms ease, translate 270ms var(--motion-out), visibility 0s 270ms,
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 190ms ease, visibility 0s 190ms,
     left 260ms var(--motion-out), width 260ms var(--motion-out), border-radius 260ms var(--motion-out);
 }
 .mobile-publish.is-positioned { inset: var(--publish-y) auto auto var(--publish-x); }
@@ -140,7 +143,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .mobile-publish.is-compact span { opacity: 0; }
 .mobile-publish.is-dragging { transition: none; cursor: grabbing; }
 :root[data-mobile-view=page-home]:not([data-mobile-keyboard]) .mobile-publish {
-  opacity: 1; visibility: visible; pointer-events: auto; translate: 0; transition-delay: 0s;
+  opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s;
 }
 :root:is([data-mobile-view=page-detail],[data-mobile-view=page-chat],[data-mobile-keyboard]) .mobile-tabs {
   opacity: 0; translate: 0 110%; visibility: hidden; pointer-events: none; transition-delay: 0s,0s,290ms;
@@ -209,7 +212,12 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .mobile-ranking li:first-child .mobile-rank-number { background: var(--solid); color: var(--solid-text); }
 .mobile-rank-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-.mobile-rank-heat { color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mobile-rank-heat {
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.mobile-rank-heat .icon { width: 16px; height: 16px; color: var(--mobile-stamp); }
+.mobile-rank-heat strong { color: var(--ink); font-size: 14px; font-weight: 650; }
 .mobile-group,.mobile-study-settings button {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 11px;
   text-align: start; width: 100%; min-height: 55px; padding: 10px 12px;

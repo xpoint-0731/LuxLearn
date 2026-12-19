@@ -7,10 +7,10 @@
   <link rel="icon" type="image/svg+xml" href="/assets/assets/favicon.svg">
   <!-- 修改下方带版本的资源时，更新 v，避免刷新后混用新旧文件。 -->
   <link rel="stylesheet" href="/assets/css/legacy.css">
-  <script defer src="/assets/js/motion.js?v=ef5ff30fd5"></script>
+  <script defer src="/assets/js/motion.js?v=71f318f834"></script>
   <link rel="stylesheet" href="/assets/css/lux.css?v=f6a6d1be93">
   <link rel="stylesheet" href="/assets/css/learning.css?v=7d18725eb8">
-  <link rel="stylesheet" href="/assets/css/mobile.css?v=c5c80c3bfc" media="(max-width: 780px)">
+  <link rel="stylesheet" href="/assets/css/mobile.css?v=6b23cc40cc" media="(max-width: 780px)">
 </head>
 <body>
 <a class="skip-link" href="#main-content">跳到主要内容</a>
@@ -35,7 +35,7 @@
   </aside>
   <div class="body-shell">
     <header class="masthead">
-      <div class="breadcrumb"><button class="mobile-brand" type="button" data-view="page-home" aria-label="笔记市场"><img src="/assets/assets/favicon.svg" alt=""><svg class="icon mobile-back-icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-left"/></svg></button><span class="mobile-title"></span><span class="breadcrumb-brand">知光</span><span class="breadcrumb-slash">/</span><strong id="view-name">工作台</strong></div>
+      <div class="breadcrumb"><button class="mobile-brand" type="button" data-view="page-home" aria-label="笔记市场"><img src="/assets/assets/favicon.svg" alt=""><svg class="icon mobile-back-icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-left"/></svg></button><span class="mobile-title"></span><span class="breadcrumb-brand">知光</span><span class="breadcrumb-slash">/</span><strong id="view-name">工作台</strong></div>
       <div class="mast-actions"><button type="button" class="quiet-icon theme-button" id="theme-toggle" aria-label="切换到深色主题" title="切换配色"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#moon"/></svg></button><button type="button" class="account-trigger" id="top-account"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"/></svg><span id="top-who">登录</span></button></div>
     </header>
 
@@ -81,9 +81,9 @@
       <p id="study-light-stats"></p>
     </div>
   </section>
-  <div class="mobile-study-settings mobile-only"><button type="button" data-view="page-settings"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#settings"/></svg> AI 设置 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button></div>
+  <div class="mobile-study-settings mobile-only"><button type="button" data-view="page-settings"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#settings"/></svg> AI 设置 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-right"/></svg></button></div>
   <div class="mobile-study-group">
-    <button class="mobile-group" type="button" data-view="page-groups"><span class="mobile-group-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#users"/></svg></span><span><strong>学习小组</strong><span>找一起复习的同学</span></span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button>
+    <button class="mobile-group" type="button" data-view="page-groups"><span class="mobile-group-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#users"/></svg></span><span><strong>学习小组</strong><span>找一起复习的同学</span></span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-right"/></svg></button>
   </div>
 </section>
 <section class="page tool-page" id="page-library" aria-labelledby="library-heading">
@@ -116,7 +116,7 @@
       <div class="mobile-market-extras" id="mobile-market-extras" hidden>
         <div id="mobile-featured"></div>
         <section class="mobile-ranking" id="mobile-ranking" hidden aria-labelledby="mobile-ranking-title">
-          <div class="mobile-feed-heading"><h2 id="mobile-ranking-title"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#trend"/></svg> 热门笔记</h2><button type="button" data-market-hot>看全部 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#chevron-right"/></svg></button></div>
+          <div class="mobile-feed-heading"><h2 id="mobile-ranking-title"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#trend"/></svg> 热门笔记</h2><button type="button" data-market-hot>看全部 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-right"/></svg></button></div>
           <ol id="mobile-ranking-list"></ol>
         </section>
       </div>
@@ -163,6 +163,9 @@
     <div class="ai-row">
       <button class="ai-btn" id="btn-polish" onclick="showTool('polish')">AI 润色简介</button>
     </div>
+    <div class="label"><label for="p-practice">练习素材 <small>选填，不在市场公开展示</small></label></div>
+    <textarea class="input" id="p-practice" maxlength="8000" aria-describedby="practice-help" placeholder="导数定义：导数是函数在某点的瞬时变化率。&#10;例：已知 f(x)=x²，求 f′(1)。解：f′(1)=2"></textarea>
+    <p class="muted" id="practice-help">每行写一条定义、公式或带解答的例题。留空也能发布，但不能用这份笔记出题。</p>
     <div class="label">笔记图片 <small>选填，最多 3 张</small></div>
     <div id="img-row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"></div>
     <input type="file" id="p-file" accept="image/*" style="display:none" onchange="uploadImg(this)">
@@ -285,6 +288,7 @@
   <section class="learning-block practice-session" id="practice-session" aria-label="当前练习" hidden>
     <div id="quiz-progress" hidden>
       <div class="learning-heading"><h2 id="quiz-source"></h2><span id="qp-pos"></span></div>
+      <p class="question-meta" id="quiz-origin"></p>
       <progress class="learning-progress" id="qp-fill" value="0" max="1" aria-label="练习进度"></progress>
     </div>
     <div id="tutor-quiz" aria-live="polite"></div>
@@ -380,7 +384,7 @@
     <button class="mobile-publish mobile-only" type="button" aria-label="发布笔记"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg><span>发布</span></button>
     <nav class="mobile-tabs mobile-only" aria-label="手机底部导航">
       <button type="button" class="mobile-tab" data-view="page-home"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#store"/></svg><span>市场</span></button>
-      <button type="button" class="mobile-tab" data-view="page-workspace"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=0ef5a52d2e#book"/></svg><span>复习</span></button>
+      <button type="button" class="mobile-tab" data-view="page-workspace"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#book"/></svg><span>复习</span></button>
       <button type="button" class="mobile-tab" data-view="page-msg"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#message"/></svg><span>消息</span><small class="mobile-msg-badge" id="mobile-msg-badge" hidden></small></button>
       <button type="button" class="mobile-tab" data-view="page-me"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"/></svg><span>我的</span></button>
     </nav>
@@ -464,12 +468,12 @@
 
   <script defer src="/assets/js/core.js?v=1c61cadde1"></script>
   <script defer src="/assets/js/shop-legacy.js"></script>
-  <script defer src="/assets/js/market.js?v=64b4650569"></script>
-  <script defer src="/assets/js/study-legacy.js?v=c4ed4ba4a0"></script>
+  <script defer src="/assets/js/market.js?v=f4fd71a367"></script>
+  <script defer src="/assets/js/study-legacy.js?v=7497965543"></script>
   <script defer src="/assets/js/account.js?v=ac9dc2b73d"></script>
   <script defer src="/assets/js/community-legacy.js?v=90368325a0"></script>
   <script defer src="/assets/js/ai-legacy.js"></script>
-  <script defer src="/assets/js/mobile.js?v=60649ada0c"></script>
+  <script defer src="/assets/js/mobile.js?v=8878ab22a0"></script>
   <script defer src="/assets/js/study-light.js?v=29cebc5bb0"></script>
   <script defer src="/assets/js/workspace.js?v=a389bfc223"></script>
 </body>

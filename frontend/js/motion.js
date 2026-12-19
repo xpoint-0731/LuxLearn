@@ -12,6 +12,8 @@ function finishVisualChange(){
 function changeWithMotion(kind,update,origin){
   finishVisualChange();
   if(reducedMotion.matches){update();return;}
+  // 手机上的内容快照会盖住独立的底栏与发布按钮，只在页面内做淡入。
+  if(kind==='route'&&mobileLayout.matches){update(true);return;}
   if(typeof document.startViewTransition!=='function'){
     update(kind==='route');return;
   }

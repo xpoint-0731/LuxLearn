@@ -47,7 +47,9 @@ function mobilePublishBounds(width){
   const left=rect.left+parseFloat(style.paddingLeft);
   const right=Math.max(left,rect.right-parseFloat(style.paddingRight)-width);
   const top=document.querySelector('.masthead').getBoundingClientRect().bottom+8;
-  const bottom=Math.max(top,document.querySelector('.mobile-tabs').getBoundingClientRect().top-56);
+  // 返回市场时底栏还在滑入，使用未受 translate 影响的布局高度（含安全区）。
+  const dockHeight=document.querySelector('.mobile-tabs').offsetHeight;
+  const bottom=Math.max(top,document.documentElement.clientHeight-dockHeight-mobilePublish.offsetHeight-12);
   return {left,right,top,bottom};
 }
 function positionMobilePublish(){
@@ -67,6 +69,9 @@ function compactMobilePublish(compact){
 }
 window.addEventListener('resize',positionMobilePublish);
 window.visualViewport?.addEventListener('resize',positionMobilePublish);
+if('ResizeObserver' in window){
+  new ResizeObserver(positionMobilePublish).observe(document.querySelector('.mobile-tabs'),{box:'border-box'});
+}
 window.addEventListener('scroll',function(){
   if(Math.abs(window.scrollY-publishScrolledY)<2)return;
   publishScrolledY=window.scrollY;

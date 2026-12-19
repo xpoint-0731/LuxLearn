@@ -133,12 +133,17 @@ function loadTutor(){
 function renderTutor(data){
   var notes=data.ownedNotes||[], select=document.getElementById('practice-note');
   var previous=select.value;
-  select.replaceChildren(...notes.map(function(note){return new Option(note.title,note.id);}));
+  select.replaceChildren(...notes.map(function(note){
+    return new Option(note.title+(note.hasPractice===false?'（无练习素材）':''),note.id);
+  }));
+  var ready=notes.find(function(note){return note.hasPractice!==false;});
+  if(ready)select.value=ready.id;
   if(notes.some(function(note){return note.id===previous;}))select.value=previous;
   select.hidden=!notes.length;
-  document.getElementById('gen-quiz-btn').hidden=!notes.length;
-  document.getElementById('practice-market').hidden=!!notes.length;
-  document.getElementById('tutor-quiz-note').textContent=notes.length?'选一份已获取的笔记，按笔记内容出题。':'还没有可出题的笔记。先去市场购买或互换一份。';
+  document.getElementById('gen-quiz-btn').hidden=!ready;
+  document.getElementById('practice-market').hidden=!!ready;
+  document.getElementById('tutor-quiz-note').textContent=ready?'选择一份有练习素材的笔记，按知识点和例题练习。':
+    notes.length?'已获取的笔记都缺少练习素材。请在市场选择含练习素材的笔记。':'还没有可出题的笔记。先去市场购买或互换一份。';
   var plans=(data.plans||[]).filter(function(p){return p.status==='active';});
   var due=plans.filter(function(p){return !p.checkedToday;});
   var today=document.getElementById('tutor-today');today.replaceChildren();
@@ -206,6 +211,20 @@ function setQuizBusy(busy){
   quizBusy=busy;
   ['gen-quiz-btn','redo-btn','practice-note'].forEach(function(id){document.getElementById(id).disabled=busy;});
 }
+function quizOrigin(response){
+  if(response.source==='redo')return '来源：错题本';
+  if(response.source==='ai')return '来源：AI 根据笔记生成 · 交卷后可核对原文';
+  if(response.source!=='note')return '题目来源未标明';
+  return response.quality?.reasons?.includes('model_unavailable')
+    ?'来源：笔记规则题 · AI 暂不可用'
+    :'来源：笔记规则题 · AI 生成的题目未通过检查';
+}
+function chooseAnotherNote(){
+  hidePracticeSession();
+  var select=document.getElementById('practice-note');
+  if(select.options.length>1){select.focus();return;}
+  showPage('page-home');
+}
 async function requestQuiz(mode){
   if(quizBusy)return;
   if(quizState&&!quizState.graded){
@@ -224,9 +243,16 @@ async function requestQuiz(mode){
   try{
     var response=await studyPost(mode==='redo'?'/api/ai/quiz/redo':'/api/ai/quiz/generate',mode==='redo'?{uid:uid}:{uid:uid,noteId:noteId});
     if(uid!==getUid())return;
+    if(response.reason==='no_material'){
+      quizState=null;
+      var canSwitch=document.getElementById('practice-note').options.length>1;
+      box.replaceChildren(learningElement('p',response.message),learningButton(canSwitch?'换一份笔记':'去笔记市场',chooseAnotherNote));
+      return;
+    }
     if(!response.ok||!response.questions?.length)throw new Error(response.error||'没有生成可用的题目。');
     quizState={id:response.quizId,title:mode==='redo'?'重做错题':response.noteTitle,mode:mode,questions:response.questions,answers:{},index:0,graded:false};
     document.getElementById('quiz-source').textContent=quizState.title||'当前练习';
+    document.getElementById('quiz-origin').textContent=quizOrigin(response);
     document.getElementById('quiz-progress').hidden=false;
     renderQuestion(false);
   }catch(e){
@@ -239,7 +265,7 @@ async function requestQuiz(mode){
 }
 function genQuiz(){requestQuiz('note');}
 function redoWrong(){requestQuiz('redo');}
-function questionInfo(q){return [q.type==='choice'?'选择题':'简答题',q.kp].filter(Boolean).join(' · ');}
+function questionInfo(q){return [q.type==='choice'?'选择题':q.grade==='calc'?'计算题':'简答题',q.kp].filter(Boolean).join(' · ');}
 function renderQuestion(focus){
   var q=quizState.questions[quizState.index], box=document.getElementById('tutor-quiz');
   var total=quizState.questions.length, step=quizState.index+1;
@@ -257,7 +283,7 @@ function renderQuestion(focus){
     });
   }else{
     var answer=learningElement('textarea',null,'question-answer');answer.setAttribute('aria-label','你的答案');
-    answer.placeholder='在这里作答';answer.value=quizState.answers[q.id]||'';
+    answer.placeholder=q.grade==='calc'?'填写最终数值，例如 2、0.5 或 1/2':'在这里作答';answer.value=quizState.answers[q.id]||'';
     answer.oninput=function(){quizState.answers[q.id]=answer.value.trim();};form.append(answer);
   }
   var nav=learningElement('div',null,'learning-actions');
@@ -287,18 +313,24 @@ function renderQuizResult(response){
   var correct=response.results.filter(function(r){return r.correct;}).length;
   var box=document.getElementById('tutor-quiz'), result=learningElement('div',null,'practice-result');
   document.getElementById('qp-pos').textContent='已提交';
-  result.append(learningElement('strong','答对 '+correct+' / '+response.results.length+' 题'));
+  var review=response.results.filter(function(r){return r.correct===null;}).length;
+  var graded=response.results.length-review;
+  result.append(learningElement('strong',graded?'答对 '+correct+' / '+graded+' 题':'本组请对照参考答案自查'));
+  if(review)result.append(learningElement('p',review+' 题需自行核对，不计入正确率和错题本。'));
   if(response.coinReward)result.append(learningElement('p','获得 '+response.coinReward+' 铜板，已计入账户。'));
   var list=learningElement('ol',null,'learning-list practice-result-list');
   quizState.questions.forEach(function(q){
     var r=results.get(q.id);if(!r)return;
     var item=learningElement('li',null,'practice-question'), feedback=learningElement('div',null,'question-feedback');
     item.append(learningElement('p',questionInfo(q),'question-meta'),learningElement('h3',q.stem));
-    feedback.append(learningElement('strong',r.correct?'答对':'答错',r.correct?'correct':'incorrect'));
+    if(r.correct===null)feedback.append(learningElement('strong','请自查'));
+    else feedback.append(learningElement('strong',r.correct?'答对':'答错',r.correct?'correct':'incorrect'));
+    if(!r.correct&&r.reasonText&&q.type!=='choice')feedback.append(learningElement('p',r.reasonText));
     var option=function(v){return q.options?.find(function(o){return o.charAt(0)===String(v).charAt(0).toUpperCase();})||v;};
     feedback.append(learningElement('p','你的答案：'+option(quizState.answers[q.id])));
     if(r.correctAnswer)feedback.append(learningElement('p','参考答案：'+option(r.correctAnswer)));
-    if(r.explanation)feedback.append(learningElement('p',r.explanation));
+    if(r.explanation&&r.explanation!==r.correctAnswer)feedback.append(learningElement('p',r.explanation));
+    if(r.evidence)feedback.append(learningElement('p','笔记原文：'+r.evidence));
     item.append(feedback);list.append(item);
   });
   var nav=learningElement('div',null,'learning-actions');
