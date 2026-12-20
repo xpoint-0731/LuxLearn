@@ -14,6 +14,7 @@ var SHOP_GOODS=[
   {id:'case_silicone',nm:'单词机官方硅胶保护壳',ds:'官方文创 · 亲肤全包，防摔不沾灰',yuan:'39.0元',price:39000,img:'/up/e28f2dee83154a40.png',bullets:["官方适配单词机1S，贴合不松动","亲肤硅胶，手感舒适全包防摔","不沾灰易清洁，DIY个性化"],spec:'品牌：文创｜类型：硅胶保护壳｜适配：单词机1S｜材质：亲肤硅胶/PC'},
   {id:'case_bag',nm:'单词机收纳保护套装',ds:'官方文创 · 复古质感，科学分区收纳',yuan:'15.0元',price:15000,img:'/up/9849ae83e9284255.png',bullets:["复古质感硬EVA夹层，0划痕保护","科学分区，配件数据线都能装","便携收纳，出门带单词机更安心"],spec:'品牌：文创｜类型：收纳保护套装｜材质：硬EVA｜适用：单词机及配件收纳'}
 ];
+SHOP_GOODS.forEach(g=>g.img='/assets/assets/stationery.svg?v=080bb3cd35');
 function shopPoints(){return (meCache&&typeof meCache.points==='number')?meCache.points:0;}
 function shopBalance(){return (meCache&&typeof meCache.balance==='number')?meCache.balance:0;}
 var COIN_PER_YUAN=1000, MAX_COIN_RATIO=0.4;  /* 1000铜板=1元；铜板最多抵扣40% */
@@ -21,7 +22,7 @@ function paySplit(g,coinUse){
   var coins=Math.max(0,Math.min(coinUse,Math.floor(g.price*MAX_COIN_RATIO)));
   var totalYuan=g.price/COIN_PER_YUAN;
   var coinYuan=coins/COIN_PER_YUAN;
-  var balYuan=Math.round((totalYuan-coinYuan)*100)/100;
+  var balYuan=Math.floor((g.price-coins+5)/10)/100;
   return {coins:coins,coinYuan:coinYuan,balYuan:balYuan};
 }
 function renderShop(){
@@ -32,14 +33,15 @@ function renderShop(){
   SHOP_GOODS.forEach(function(g){
     var d=document.createElement('div');d.className='shop-item';
     d.onclick=(function(gid){return function(){shopDetail(gid);};})(g.id);
-    d.innerHTML='<div class="pic" style="background:#fff;overflow:hidden">'+(g.img?'<img src="'+g.img+'" style="width:100%;height:100%;object-fit:contain">':g.emoji||'🪙')+'</div>'+
+    d.innerHTML='<div class="pic" style="background:#fff;overflow:hidden">'+(g.img?'<img src="'+g.img+'" style="width:100%;height:100%;object-fit:contain">':g.emoji||'铜板')+'</div>'+
       '<div class="tx"><div class="nm">'+g.nm+'</div><div class="ds">'+g.ds+'</div>'+
-      '<div class="pr">¥'+g.yuan+' <span style="font-size:11px;color:#999;font-weight:400">· 🪙抵40%+余额</span></div></div>'+
+      '<div class="pr">¥'+g.yuan+' <span style="font-size:11px;color:#999;font-weight:400">· 铜板抵40%+余额</span></div></div>'+
       '<button class="buy" onclick="event.stopPropagation();shopDetail(\''+g.id+'\')">详情 ›</button>';
     box.appendChild(d);
   });
 }
 function shopDetail(gid){
+  window.luxProduct=gid;
   var g=SHOP_GOODS.filter(function(x){return x.id===gid;})[0];if(!g)return;
   var pts=shopPoints(),bal=shopBalance();
   var maxCoins=Math.floor(g.price*MAX_COIN_RATIO);
@@ -50,15 +52,15 @@ function shopDetail(gid){
     '<div class="sd-hero"><img src="'+g.img+'" alt="'+g.nm+'"></div>'+
     '<div class="sd-card"><div class="sd-name">'+g.nm+'</div>'+
       '<div class="sd-sub">'+g.ds+'</div>'+
-      '<div class="sd-pr"><span class="sd-y">到手价 ¥'+g.yuan+'</span><span class="sd-c">🪙 铜板最多抵40%</span></div></div>'+
-    '<div class="sd-card"><div class="sd-h">✨ 商品亮点</div><ul class="sd-ul">'+bl+'</ul></div>'+
-    '<div class="sd-card"><div class="sd-h">📋 规格参数</div><div class="sd-spec">'+g.spec+'</div></div>'+
-    '<div class="sd-paycard"><div class="sd-paytitle">💳 组合支付（铜板 + 余额）</div>'+
-      '<div class="sd-slider-lab"><span>铜板抵扣 0</span><span>最多 40% · '+maxCoins.toLocaleString()+' 🪙</span></div>'+
+      '<div class="sd-pr"><span class="sd-y">到手价 ¥'+g.yuan+'</span><span class="sd-c">铜板最多抵40%</span></div></div>'+
+    '<div class="sd-card"><div class="sd-h">商品亮点</div><ul class="sd-ul">'+bl+'</ul></div>'+
+    '<div class="sd-card"><div class="sd-h">规格参数</div><div class="sd-spec">'+g.spec+'</div></div>'+
+    '<div class="sd-paycard"><div class="sd-paytitle">组合支付（+ 余额）</div>'+
+      '<div class="sd-slider-lab"><span>铜板抵扣 0</span><span>最多 40% · '+maxCoins.toLocaleString()+' 铜板</span></div>'+
       '<input id="sd-slider" class="sd-slider" type="range" min="0" max="'+maxCoins+'" step="'+Math.max(1,Math.round(maxCoins/40))+'" value="'+defCoins+'" oninput="updatePay(\''+g.id+'\')">'+
-      '<div class="sd-split"><div><div class="lbl">🪙 铜板抵扣</div><div class="val" id="sd-coin">-</div></div>'+
-      '<div class="bal"><div class="lbl">💰 余额支付</div><div class="val" id="sd-bal">-</div></div></div>'+
-      '<div class="sd-hint">1000铜板 = 1元。铜板最多抵扣商品到手价的40%，其余用账户余额支付。<br>当前余额 ¥'+bal.toFixed(2)+' · 我的铜板 '+pts.toLocaleString()+'</div></div>'+
+      '<div class="sd-split"><div><div class="lbl">铜板抵扣</div><div class="val" id="sd-coin">-</div></div>'+
+      '<div class="bal"><div class="lbl">余额支付</div><div class="val" id="sd-bal">-</div></div></div>'+
+      '<div class="sd-hint">1000= 1元。铜板最多抵扣商品到手价的40%，其余用账户余额支付。<br>当前余额 ¥'+bal.toFixed(2)+' · 我的'+pts.toLocaleString()+'</div></div>'+
     '<div class="sd-note">本页为模拟支付演示：铜板与余额均为虚拟数据，不发生真实交易。</div>'+
     '<div class="sd-foot"><button class="sd-buy" id="sd-buy" onclick="shopBuy(\''+g.id+'\')">确认兑换</button></div>';
   showPage('page-shop-detail');
@@ -70,13 +72,14 @@ function updatePay(gid){
   var sp=paySplit(g,parseInt(sl.value||'0',10));
   var bal=shopBalance();
   var needBtn=document.getElementById('sd-buy');
-  document.getElementById('sd-coin').textContent=sp.coins.toLocaleString()+' 🪙';
+  document.getElementById('sd-coin').textContent=sp.coins.toLocaleString()+' 铜板';
   document.getElementById('sd-bal').textContent='¥'+sp.balYuan.toFixed(2);
   var ok=bal>=sp.balYuan;
   needBtn.disabled=!ok;
-  needBtn.textContent=ok?('确认兑换 · ¥'+sp.balYuan.toFixed(2)+' + '+sp.coins.toLocaleString()+'🪙'):'余额不足 · 需¥'+sp.balYuan.toFixed(2);
+  needBtn.textContent=ok?('确认兑换 · ¥'+sp.balYuan.toFixed(2)+' + '+sp.coins.toLocaleString()+'铜板'):'余额不足 · 需¥'+sp.balYuan.toFixed(2);
 }
 function shopBuy(gid){
+  if(!requireAccount())return;const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   var g=SHOP_GOODS.filter(function(x){return x.id===gid;})[0];if(!g)return;
   var sl=document.getElementById('sd-slider');
   var coinUse=sl?parseInt(sl.value||'0',10):0;
@@ -89,8 +92,8 @@ function shopBuy(gid){
     {t:'取消',c:''},
     {t:'确认兑换',c:'primary',fn:function(){
       closeDialog();
-      api('/api/shop/redeem',{method:'POST',body:JSON.stringify({uid:getUid(),goodsId:gid,coinUse:sp.coins})})
-      .then(function(r){toast('✅ 兑换成功：'+g.nm+'（🪙'+r.coinUsed+' + ¥'+r.balPaid+'）');meCache=null;refreshMeThen(function(){renderShop();renderOrders();showPage('page-shop');});})
+      api('/api/shop/redeem',{method:'POST',body:JSON.stringify({uid:getUid(),goodsId:gid,coinUse:sp.coins,requestId:requestId})})
+      .then(function(r){toast(' 兑换成功：'+g.nm+'（铜板'+r.coinUsed+' + ¥'+r.balPaid+'）');meCache=null;refreshMeThen(function(){renderShop();renderOrders();showPage('page-shop');});})
       .catch(function(e){toast(e.message);});
     }}
   ]);
@@ -102,15 +105,15 @@ function renderOrders(){
   var box=document.getElementById('my-orders');if(!box)return;
   api('/api/shop/orders?uid='+encodeURIComponent(getUid())).then(function(d){
     var list=d.orders||[];
-    var cnt=document.getElementById('od-count');if(cnt)cnt.textContent=list.length;
+    var cnt=document.getElementById('od-count');if(cnt)cnt.textContent=list.filter(x=>x.status!=='已收货').length;
     if(!list.length){box.innerHTML='<div class="od-empty">还没有兑换记录，去上面逛逛吧～</div>';return;}
     box.innerHTML=list.map(function(o){
       var st=(o.status==='已收货')
-        ?'<span class="od-status done">✅ 已收货</span>'
-        :'<span class="od-status">📦 '+esc(o.status||'待收货')+'</span>';
+        ?'<span class="od-status done"> 已收货</span>'
+        :'<span class="od-status">'+esc(o.status||'待收货')+'</span>';
       var btn=(o.status==='已收货')?'':'<button class="od-recv" onclick="receiveGoods(\''+o.orderId+'\')">确认收货</button>';
-      var img=o.img?'<img class="od-img" src="'+o.img+'" alt="">':'<div class="od-img" style="display:flex;align-items:center;justify-content:center;font-size:26px">🪙</div>';
-      var pay='🪙'+(o.coinUsed||0).toLocaleString()+' + ¥'+(o.balPaid||0).toFixed(2);
+      var img=o.img?'<img class="od-img" src="'+o.img+'" alt="">':'<div class="od-img" style="display:flex;align-items:center;justify-content:center;font-size:26px">铜板</div>';
+      var pay='铜板'+(o.coinUsed||0).toLocaleString()+' + ¥'+(o.balPaid||0).toFixed(2);
       return '<div class="od-card">'+img+
         '<div class="od-main"><div class="od-nm">'+esc(o.name||'')+'</div>'+
         '<div class="od-meta">'+(o.ts||'')+' · 数量 ×'+(o.qty||1)+'</div>'+
@@ -125,7 +128,7 @@ function receiveGoods(oid){
     {t:'确认收货',c:'primary',fn:function(){
       closeDialog();
       api('/api/shop/receive',{method:'POST',body:JSON.stringify({uid:getUid(),orderId:oid})})
-      .then(function(){renderOrders();toast('✅ 已确认收货');})
+      .then(function(){renderOrders();toast(' 已确认收货');})
       .catch(function(e){toast(e.message);});
     }}
   ]);

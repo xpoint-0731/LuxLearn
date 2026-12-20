@@ -27,7 +27,7 @@ function renderHome({entering=false}={}){
     box.innerHTML=notesCache.map(function(n){
       var thumb=n.images&&n.images[0]?'<img alt="" loading="lazy" src="/up/'+encodeURIComponent(n.images[0])+'">':uiIcon('file')+'<span class="row-cover-subject">'+esc(n.subject||'笔记')+'</span>';
       var price=n.type==='sell'?'¥ '+esc(n.price):'可互换';
-      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><span class="row-kind">'+(n.type==='sell'?'出售':'互换')+'</span><strong>'+esc(n.title)+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+'</span></button>';
+      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><span class="row-kind">'+(n.type==='sell'?'出售':'互换')+'</span><strong>'+esc(n.title)+(n.package?' · 学习包':'')+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+'</span></button>';
     }).join('');
   }).catch(function(){
     if(request===marketRequest)box.innerHTML='<div class="market-empty"><strong>笔记加载失败</strong><button type="button" class="text-action" data-retry-market>重新加载 '+uiIcon('arrow')+'</button></div>';
@@ -202,17 +202,18 @@ function submitNote(){
   if(!title)return toast('请填写标题');
   if(!content)return toast('请填写简介');
   if(curType==='sell'&&(!price||price<=0))return toast('请填写正确价格');
+  const delivery=Lux.delivery();if(!delivery)return;
   var btn=document.getElementById('btn-pub');
   btn.disabled=true;btn.textContent='发布中…';
   api('/api/notes',{method:'POST',body:JSON.stringify({
-    uid:getUid(),nickName:getNick(),title:title,content:content,
+    ...delivery,uid:getUid(),nickName:getNick(),title:title,content:content,
     practiceText:document.getElementById('p-practice').value.trim(),
     subject:document.getElementById('p-subject').value,
     grade:document.getElementById('p-grade').value,
     track:document.getElementById('p-track').value,
     type:curType,price:curType==='sell'?price:0,images:pImages
   })}).then(function(){
-    document.getElementById('p-title').value='';
+    Lux.clear();document.getElementById('p-title').value='';
     document.getElementById('p-content').value='';
     document.getElementById('p-practice').value='';
     document.getElementById('p-price').value='';
@@ -289,7 +290,7 @@ function goDetail(id){
       (hasTx?'<div style="margin-top:8px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewNoteTx(\''+id+'\')">查看交易</div>':'')+
       planHtml+'</div>';
   }
-  document.getElementById('detail-box').innerHTML=html;
+  document.getElementById('detail-box').innerHTML=html;Lux.detail(note);
 
   var bar=document.getElementById('actbar');
   if(isOwner||owned){bar.style.display='none';}
@@ -340,7 +341,7 @@ function payTx(tid,noteId){
     body:JSON.stringify({uid:getUid(),nickName:getNick()})})
   .then(function(){
     closeDialog();toast('模拟购买已完成');
-    refreshMeThen(function(){openTx(tid);});
+    refreshMeThen(function(){if(marketNotes.get(noteId)?.package)openView('page-library');else openTx(tid);});
   }).catch(function(e){closeDialog();toast(e.message);});
 }
 function cancelTx(tid){

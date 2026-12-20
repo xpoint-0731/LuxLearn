@@ -41,13 +41,9 @@ function _lgAfterLogin(r,isNew){
   if(r.nickName)setNick(r.nickName);
   setOverlay('login-mask',false);
   updateAccountLabel();
-  if(document.getElementById('page-workspace').classList.contains('on'))loadStudyLight();
+  if(document.getElementById('page-workspace').classList.contains('on')){loadStudyLight();Lux.plans()}
   toast(isNew?'账号已创建':'已登录');
-  if(old&&old.indexOf('u')===0&&old!==r.uid){
-    api('/api/auth/merge',{method:'POST',body:JSON.stringify({old:old,new:r.uid})})
-      .then(function(m){if(m.moved>0)toast('已把 '+m.moved+' 份历史数据并入新账号');})
-      .catch(function(){});
-  }
+  Lux.mount(document.querySelector('.page.on').id);
   refreshMeThen(function(){
     refreshBadge();
     if(document.getElementById('page-home').classList.contains('on'))renderHome();
@@ -178,14 +174,15 @@ function showPage(id, syncHash, focusMain){
     if(typeof updateView==='function')updateView(id,syncHash);
     if(!alreadyActive)window.scrollTo(0,0);
     if(focusMain)document.getElementById('main-content').focus({preventScroll:true});
-    if(id==='page-workspace')loadStudyLight();
+    if(id==='page-workspace'){loadStudyLight();Lux.plans()}
     if(id==='page-home')renderHome({entering:!alreadyActive});
     if(id==='page-me')renderMe();
     if(id==='page-msg')renderMsgPage();
     if(id==='page-users')renderUsers();
     if(id==='page-tutor')loadTutor();
     if(id==='page-groups')loadGroups();
-    if(id==='page-shop'){renderShop();renderOrders();}
+    if(id==='page-shop'){renderShop();if(isSignedIn())renderOrders();}
+    Lux.mount(id);
     if(id!=='page-chat')clearInterval(chatTimer);
   }
   if(!alreadyActive&&(syncHash!==false||visualRouteReady))changeWithMotion('route',commit);

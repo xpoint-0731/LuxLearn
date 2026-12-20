@@ -1,0 +1,13 @@
+[Unit]
+Description=LuxLearn v0.5
+After=network.target
+[Service]
+User=notes
+WorkingDirectory=/srv/notes/current
+EnvironmentFile=/etc/luxlearn.env
+ExecStart=/srv/notes/current/.venv/bin/python main.py --no-open
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target

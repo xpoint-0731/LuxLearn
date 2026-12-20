@@ -120,13 +120,7 @@ function changeNick(){
 function switchIdentity(){
   showDialog('退出登录','退出后可以用你的昵称+密码随时重新登录，你的笔记、余额、计划都会保留在账号里。\n\n如果只是想换个昵称，用「修改昵称」更方便。',
     [{t:'取消',c:'d-cancel'},{t:'退出登录',c:'d-ok',fn:function(){
-      localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);
-      meCache=null;closeDialog();
-      updateAccountLabel();
-      document.getElementById('msg-badge').style.display='none';
-      updateMobileBadge(0);
-      renderMsgTip(0);
-      showPage(defaultView());
+      api('/api/auth/logout',{method:'POST'}).then(()=>{localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);location.replace(location.pathname+'#market');location.reload();}).catch(e=>toast(e.message));
     }}]);
 }
 

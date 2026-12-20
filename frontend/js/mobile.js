@@ -1,13 +1,13 @@
 /* 手机导航、浮动发布按钮与软键盘。 */
 const mobileLayout=window.matchMedia('(max-width: 780px)');
 const mobileMainViews={
-  'page-home':'市场', 'page-workspace':'复习', 'page-msg':'消息', 'page-me':'我的'
+  'page-shop':'铜板购','page-home':'市场', 'page-workspace':'复习', 'page-msg':'消息', 'page-me':'我的'
 };
 const mobileParentViews={
   'page-library':'page-workspace', 'page-practice':'page-workspace', 'page-settings':'page-workspace',
   'page-tutor':'page-practice', 'page-detail':'page-home', 'page-publish':'page-home',
   'page-groups':'page-workspace', 'page-chat':'page-msg', 'page-users':'page-msg',
-  'page-shop':'page-me', 'page-shop-detail':'page-shop'
+  'page-shop-detail':'page-shop'
 };
 function defaultView(){return mobileLayout.matches?'page-home':'page-workspace';}
 function updateMobileView(id,name){

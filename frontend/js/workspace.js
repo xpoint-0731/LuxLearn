@@ -1,40 +1,26 @@
-/* 工作台导航、配色与未接入的功能入口。 */
+/* 工作台导航、配色与工具入口。 */
 var pageNames={
   'page-workspace':['工作台','workspace'], 'page-library':['资料库','library'],
   'page-practice':['练习与答疑','practice'], 'page-home':['笔记市场','market'],
-  'page-settings':['AI 设置','settings'], 'page-publish':['发布笔记','publish'],
+  'page-settings':['外观与 AI','settings'], 'page-publish':['发布笔记','publish'],
   'page-me':['我的账户','account'], 'page-msg':['消息','messages'],
   'page-tutor':['笔记练习','legacy-practice'], 'page-detail':['笔记详情','note'],
   'page-chat':['私信'], 'page-users':['同学'], 'page-groups':['学习小组','groups'],
-  'page-shop':['积分兑换'], 'page-shop-detail':['商品详情']
+  'page-shop':['铜板购','shop'], 'page-shop-detail':['商品详情','product']
 };
-var entryContent={
-  upload:['添加资料','文件上传还没开放，暂时不能把资料存在这里。'],
-  classify:['分类建议','暂时不能自动分类。开放后，系统会推荐课程和章节，你可以改完再保存。'],
-  quiz:['按资料出题','暂时不能用课件或试卷出题。现在可以在「笔记练习」里做题。'],
-  ask:['资料答疑','暂时不能提交问题。开放后，回答会标出对应的课件页码。'],
-  managed:['知光模型','知光模型还没开放，也不会收费。'],
-  personal:['接入自己的 API','暂时不能接入自己的模型。这里不收 API Key，也不会发送你的资料。'],
-  polish:['AI 润色简介','润色暂未开放。你可以直接编辑简介再发布。']
-};
-function uiIcon(name){return '<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#'+name+'"/></svg>';}
+function uiIcon(name){return '<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#'+name+'"/></svg>';}
 function isSignedIn(){return (localStorage.getItem(UID_KEY)||'').startsWith('p');}
 function requireAccount(){if(isSignedIn())return true;ensureLogin();return false;}
 function updateAccountLabel(){document.getElementById('top-who').textContent=isSignedIn()?(getNick()||'我的账户'):'登录';}
-function showTool(key){
-  var entry=entryContent[key];if(!entry)return;
-  document.getElementById('entry-title').textContent=entry[0];
-  document.getElementById('entry-description').textContent=entry[1];
-  document.getElementById('entry-dialog').showModal();
-}
+function showTool(key){if(key==='polish')return Lux.polish(); openView('page-library');}
 function updateView(id,syncHash){
   var entry=pageNames[id]||['知光'];
-  var parent={'page-detail':'page-home','page-publish':'page-home','page-tutor':'page-practice','page-chat':'page-msg'}[id]||id;
+  var parent={'page-shop-detail':'page-shop','page-detail':'page-home','page-publish':'page-home','page-tutor':'page-practice','page-chat':'page-msg'}[id]||id;
   document.getElementById('view-name').textContent=entry[0];
   document.title=entry[0]+' · 知光 LuxLearn';
   document.querySelectorAll('.nav-link').forEach(function(b){if(b.dataset.view===parent)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   updateMobileView(id,entry[0]);
-  var token=id==='page-detail'&&curNoteId?'note/'+encodeURIComponent(curNoteId):entry[1];
+  var token=id==='page-shop-detail'?'product/'+window.luxProduct:id==='page-detail'&&curNoteId?'note/'+encodeURIComponent(curNoteId):entry[1];
   if(syncHash!==false&&token&&location.hash.slice(1)!==token)history.pushState(null,'','#'+token);
 }
 function openView(id){
@@ -43,13 +29,15 @@ function openView(id){
 }
 function readRoute(){
   var token=location.hash.slice(1);
+  if(/^product\/[\w-]+$/.test(token)&&SHOP_GOODS.some(x=>x.id===token.slice(8))){shopDetail(token.slice(8));return;}
   if(/^note\/[\w-]+$/.test(token)){goDetail(token.slice(5));return;}
-  var id=Object.keys(pageNames).find(function(k){return pageNames[k][1]===token&&k!=='page-detail';})||defaultView();
+  var id=Object.keys(pageNames).find(function(k){return pageNames[k][1]===token&&k!=='page-detail'&&k!=='page-shop-detail';})||defaultView();
   if(['page-me','page-msg','page-tutor'].includes(id)&&!isSignedIn()){showPage(defaultView(),false);ensureLogin();return;}
   showPage(id,false);
 }
 function applyTheme(value){
-  var dark=value==='dark';
+  var dark=value==='dark'||(value==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('.mobile-brand img').src='/assets/assets/favicon'+(dark?'-dark':'')+'.svg';
   document.documentElement.dataset.theme=dark?'dark':'light';
   document.querySelector('.wordmark img').src='/assets/assets/luxlearn-logo-'+(dark?'dark':'light')+'.svg';
   var toggle=document.getElementById('theme-toggle');
@@ -80,8 +68,9 @@ document.addEventListener('keydown',function(e){
   if(e.key==='Tab')keepOverlayFocus(e,overlay);
   if(e.key==='Escape'){e.preventDefault();setOverlay(overlay.id,false);}
 });
-applyTheme(localStorage.getItem('lux_theme')||'light');
-updateAccountLabel();
-if(isSignedIn())refreshMeThen(function(){updateAccountLabel();refreshBadge();});
-readRoute();
-visualRouteReady=true;
+function syncTheme(){applyTheme(localStorage.getItem('lux_theme')||'system');}
+syncTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncTheme);
+api('/api/v1/session').then(r=>{
+  if(r.uid){localStorage.setItem(UID_KEY,r.uid);setNick(r.nickName);refreshMeThen(()=>{updateAccountLabel();refreshBadge();if(document.querySelector('#page-shop.on'))renderShop();if(document.querySelector('#page-shop-detail.on'))shopDetail(window.luxProduct);});}
+  else {localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);}
+}).catch(e=>toast(e.message)).finally(()=>{updateAccountLabel();readRoute();visualRouteReady=true;});

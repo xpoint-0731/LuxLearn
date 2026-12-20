@@ -19,7 +19,7 @@ from .config import BASE_DIR, FRONTEND_DIR, UPLOAD_DIR
 from .storage import load_db, save_db
 from .quiz_rules import has_evidence, scalar, study_lines
 from .study_light import record_quiz_day, study_light
-import urllib.request  # 用标准库请求本地模型，避免服务器额外装依赖
+import urllib.request
 try:
     from . import ai_guard as _guard   # 工程护栏：安全前置 / 复读检测 / 概念骨架 / 格式归一
 except Exception:
@@ -27,9 +27,8 @@ except Exception:
 
 FEE_RATE = 0.04  # 平台抽成比例
 
-# ---------- 自训练教育专项AI（llama.cpp 本地推理） ----------
-# 模型文件由 deploy.sh 部署到 127.0.0.1:8081，仅本机可访问，经本接口转发。
-CAMPUS_AI_URL = "http://127.0.0.1:8081/v1/chat/completions"
+# ---------- 知光学习助手（兼容旧接口） ----------
+
 CAMPUS_AI_SYS = (
     "你是「校园笔记集市」的专属学习教练「小笔」，一个教育专项AI，只做四件事：\n"
     "1）督学：给拖延、不自律的学生制定学习计划并督促执行，语气像一位严格但暖心的学长，该批评就批评；\n"
@@ -211,7 +210,23 @@ def get_user(db, uid, nick=None):
     return u
 
 
-app = FastAPI(title="知光 LuxLearn")
+from fastapi import Depends, Response, Request, HTTPException
+from . import storage, identity, provider
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app):
+    storage.init()
+    yield
+
+app = FastAPI(title="知光 LuxLearn",version="0.5.0",dependencies=[Depends(identity.identify)],lifespan=lifespan)
+app.post('/api/auth/logout')(identity.signout)
+
+@app.get('/api/v1/session')
+def current(request:Request):
+    uid=request.state.uid
+    return {'uid':uid,'nickName':load_db()['users'].get(uid,{}).get('nickName','') if uid else ''}
+
 app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
 
 
@@ -227,7 +242,7 @@ def index():
 @app.get("/dl/{fname}")
 def download(fname: str):
     allow = ("notes-app.tar.gz", "deploy.sh", "deploy.txt", "notes.dat", "update.txt", "update.dat", "fix.txt",
-             # 自训练教育专项AI 部署包（模型/推理程序/一键脚本/指南）
+             # 知光学习助手 部署包（模型/推理程序/一键脚本/指南）
              "campus-edu-ai.gguf", "llama-bin.tar.gz", "ai-setup.txt", "ai-check.txt", "ai-fix.txt", "ai-pull.txt",
              "ai-model.txt", "README.txt")
     if fname not in allow:
@@ -351,6 +366,9 @@ def create_note(payload: dict = Body(...)):
     note["hasPractice"] = bool(material)
     if material:
         db.setdefault("practiceTexts", {})[note["id"]] = material
+    if payload.get('materialId'):
+        from .learning import package
+        package(db,uid,note,payload)
     db["notes"].insert(0, note)
     user["points"] += 10  # 发布奖励积分
     save_db(db)
@@ -546,10 +564,10 @@ def pay_transaction(tid: str, payload: dict = Body(...)):
         if t["id"] == tid:
             if t["type"] != "buy":
                 return JSONResponse({"error": "该交易类型不可支付"}, status_code=400)
-            if t["status"] != "pending":
-                return JSONResponse({"ok": True, "reuse": True})  # 幂等：已支付直接返回
             if t["aUid"] != uid:
                 return JSONResponse({"error": "只有买家本人可以支付"}, status_code=403)
+            if t['status']=='completed':return {'ok':True,'reuse':True}
+            if t['status']!='pending':raise HTTPException(409,'订单已取消')
             buyer = get_user(db, t["aUid"])
             if t["noteId"] in buyer["owned"]:
                 t["status"] = "completed"; t["payTime"] = _now(); t["doneTime"] = t["payTime"]
@@ -616,11 +634,10 @@ def get_me(uid: str, nick: str = ""):
     owned_set = set(user.get("owned", []))
     owned_notes = [{"id": n["id"], "title": n.get("title", ""),
                     "subject": n.get("subject", ""),
-                    "hasPractice": n["hasPractice"] if "hasPractice" in n else any(study_lines(n.get("content") or "", _CONCEPT_KW))}
-                   for n in db["notes"] if n["id"] in owned_set]
+                    "hasPractice": False if n.get("package") else n["hasPractice"] if "hasPractice" in n else any(study_lines(n.get("content") or "", _CONCEPT_KW))}
+                   for n in db["notes"] if n["id"] in owned_set or n.get("authorUid")==uid]
     weak = sorted(user.get("weakPoints", {}).items(),
                   key=lambda kv: (-kv[1]["wrong"], -kv[1]["total"]))
-    save_db(db)
     return {
         "nickName": user["nickName"],
         "balance": user["balance"],
@@ -712,6 +729,7 @@ def accept_swap(swap_id: str, payload: dict = Body(...)):
                 return JSONResponse({"error": "该请求已处理"}, status_code=400)
             if s["toUid"] != uid:
                 return JSONResponse({"error": "只有笔记主人能接受互换"}, status_code=403)
+            if not {s['toNote'],s['fromNote']} <= {n['id'] for n in db['notes']}:raise HTTPException(409,'笔记已下架')
             s["status"] = "done"
             a = get_user(db, s["fromUid"])
             b = get_user(db, s["toUid"])
@@ -1039,16 +1057,10 @@ def admin_delete_note(note_id: str, payload: dict = Body(...)):
             return {"ok": True}
     return JSONResponse({"error": "not found"}, status_code=404)
 
-# ---------- 自训练教育专项AI 代理接口 ----------
+# ---------- 知光学习助手 代理接口 ----------
 @app.get("/api/ai/status")
 def ai_status():
-    """检测自训练模型是否已在服务器部署。"""
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:8081/v1/models", timeout=2) as r:
-            return {"available": r.status == 200}
-    except Exception:
-        return {"available": False}
-
+    return provider.status()
 
 import re as _re
 
@@ -1145,7 +1157,7 @@ def _ai_user_context(uid):
         db = load_db()
         u = db.get("users", {}).get(uid) or {}
         owned = set(u.get("owned", []))
-        notes = [n for n in db["notes"] if n["id"] in owned][:8]
+        notes = [n for n in db["notes"] if n["id"] in owned or n.get("authorUid")==uid][:8]
         plans = [p for p in db["plans"] if p.get("uid") == uid and p.get("status") == "active"]
         _annotate_plans(plans)
         plans.sort(key=lambda p: p.get("createTime", ""), reverse=True)
@@ -1306,30 +1318,11 @@ def _cache_put(key, reply):
             pass
     _MODEL_CACHE[key] = (time.time(), reply)
 
-def _ai_call_model(full, temperature=0.4, repeat_penalty=1.15, max_tokens=420,
-                   timeout=90, meta=None):
-    """调用本地专项模型。命中缓存直接返回（秒回）；meta 回传 cached/ms 供前端展示。
-    timeout 分级：对话短、出题长，避免一个超时值拖慢所有请求。"""
-    ck = _cache_key(full, temperature, repeat_penalty, max_tokens)
-    hit = _cache_get(ck)
-    if hit is not None:
-        if meta is not None:
-            meta.update(cached=True, ms=0)
-        return hit
-    t0 = time.time()
-    req = urllib.request.Request(
-        CAMPUS_AI_URL,
-        data=json.dumps({"messages": full, "max_tokens": max_tokens,
-                         "temperature": temperature, "repeat_penalty": repeat_penalty,
-                         "stream": False}).encode("utf-8"),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        d = json.loads(r.read().decode("utf-8"))
-    reply = d["choices"][0]["message"]["content"]
-    _cache_put(ck, reply)
-    if meta is not None:
-        meta.update(cached=False, ms=int((time.time() - t0) * 1000))
-    return reply
+def _ai_call_model(full,temperature=0.4,repeat_penalty=1.15,max_tokens=420,timeout=20,meta=None,consent=False):
+    if consent is not True:raise RuntimeError("未授权模型调用")
+    text=provider.chat(full,limit=max_tokens)
+    if not text:raise RuntimeError('模型不可用')
+    return text
 
 @app.post("/api/ai/solve")
 def ai_solve(payload: dict = Body(...)):
@@ -1356,7 +1349,7 @@ def ai_solve(payload: dict = Body(...)):
 
 @app.post("/api/ai/chat")
 def ai_chat(payload: dict = Body(...)):
-    """转发到本地自训练教育专项AI（llama.cpp），统一注入专项system prompt。
+    """转发到知光学习助手，统一注入专项system prompt。
     浏览器 → 本接口 → 127.0.0.1:8081（仅本机），模型不直接暴露公网，安全。
     说明：明确意图（打招呼／要计划）由模板直答，保证得体且给实际计划；
     其余走小模型，并对崩坏输出做重试兜底。"""
@@ -1397,10 +1390,7 @@ def ai_chat(payload: dict = Body(...)):
     full = [{"role": "system", "content": sys_prompt}] + msgs[-6:]
     meta = {}
     try:
-        reply = _ai_call_model(full, timeout=45, meta=meta)   # 对话短超时，快恢复
-        if _ai_is_broken(reply):          # ② 崩坏则更保守重试一次（更短超时）
-            reply = _ai_call_model(full, temperature=0.3, repeat_penalty=1.25,
-                                   timeout=30, meta=meta)
+        reply = _ai_call_model(full, timeout=45, meta=meta,consent=payload.get('consent'))   # 对话短超时，快恢复
         if _ai_is_broken(reply):          # 仍崩坏 → 通用兜底
             reply = ("我在，继续说～ 不过先把话题拉回学习：你最近最想搞定哪门课？"
                      "告诉我科目，或者直接说「给我一个学习计划」，我立刻给你能落地的步骤。")
@@ -1413,7 +1403,7 @@ def ai_chat(payload: dict = Body(...)):
         return {"reply": reply, "engine": "model",
                 "ms": meta.get("ms", 0), "cached": bool(meta.get("cached"))}
     except Exception:
-        return JSONResponse({"error": "自训练AI暂未就绪"}, status_code=503)
+        return JSONResponse({"error": "AI 暂不可用"}, status_code=503)
 
 
 # —— 督学日报：结合学员档案生成今日督学提醒 ——
@@ -1548,7 +1538,7 @@ def _ai_quiz_note(db, uid, note_id):
     """选出用于出题的笔记：指定则用之（须为用户已购），否则优先数学类已购笔记。"""
     u = db.get("users", {}).get(uid) or {}
     owned = set(u.get("owned", []))
-    notes = [n for n in db["notes"] if n["id"] in owned]
+    notes = [n for n in db["notes"] if n["id"] in owned or n.get("authorUid")==uid]
     if not notes:
         return None
     if note_id:
@@ -1917,7 +1907,7 @@ def quiz_generate(payload: dict = Body(...)):
     try:
         raw = _ai_call_model(
             [{"role": "system", "content": sys_q}, {"role": "user", "content": prompt}],
-            temperature=0.3, repeat_penalty=1.2, max_tokens=900, timeout=12)
+            temperature=0.3, repeat_penalty=1.2, max_tokens=900, timeout=12,consent=payload.get('consent'))
     except (OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError):
         raw = ""
     if not isinstance(raw, str):
@@ -1990,6 +1980,7 @@ def quiz_grade(payload: dict = Body(...)):
     quiz = next((q for q in db.get("quizzes", []) if q["id"] == quiz_id and q["uid"] == uid), None)
     if not quiz:
         return JSONResponse({"error": "题集不存在或已过期"}, status_code=404)
+    if quiz.get("gradedResult"):return quiz["gradedResult"]
     user = get_user(db, uid)
     wp = user.setdefault("weakPoints", {})
     today = _today()
@@ -2086,13 +2077,15 @@ def quiz_grade(payload: dict = Body(...)):
     # 要作答整组才点亮；答错也计为练习，同一天不累加。
     if quiz["questions"] and all(str(answers.get(q["id"], "")).strip() for q in quiz["questions"]):
         record_quiz_day(user, today)
-    save_db(db)
     weak = sorted(wp.items(), key=lambda kv: (-kv[1]["wrong"], -kv[1]["total"]))
-    return {"ok": True, "results": results, "mastery": mastery,
+    result = {"ok": True, "results": results, "mastery": mastery,
             "correctCount": sum(1 for r in results if r["correct"]),
             "coinReward": coin_reward, "coins": int(user.get("points", 0) or 0),
             "dueCount": sum(1 for w in wb if _due_review(w)),
             "weakPoints": [{"kp": k, **v} for k, v in weak]}
+    quiz['gradedResult']=result
+    save_db(db)
+    return result
 
 
 @app.get("/api/ai/wrongbook")
@@ -2445,7 +2438,7 @@ def auth_code(payload: dict = Body(...)):
 
 
 @app.post("/api/auth/login")
-def auth_login(payload: dict = Body(...)):
+def auth_login(response: Response, payload: dict = Body(...)):
     """验证码登录：手机号未注册过则自动创建账号（真账号体系）。"""
     db = load_db()
     phone = _re.sub(r"\D", "", payload.get("phone", ""))
@@ -2476,6 +2469,7 @@ def auth_login(payload: dict = Body(...)):
     else:
         db["users"].setdefault(uid, {})["phone"] = phone
     save_db(db)
+    identity.issue(response,uid)
     return {"ok": True, "uid": uid, "nickName": db["users"][uid]["nickName"], "isNew": is_new}
 
 
@@ -2517,7 +2511,7 @@ def _acc_key(name):
 
 
 @app.post("/api/auth/register")
-def auth_register(payload: dict = Body(...)):
+def auth_register(response: Response, payload: dict = Body(...)):
     """昵称+密码注册。返回的恢复码只在创建时展示一次，忘记密码时用它重置。"""
     db = load_db()
     db.setdefault("accounts", {})
@@ -2539,11 +2533,12 @@ def auth_register(payload: dict = Body(...)):
     db["users"][uid] = {"nickName": name, "balance": 0.0, "points": 20,
                         "owned": [], "withdraws": [], "blocked": []}
     save_db(db)
+    identity.issue(response,uid)
     return {"ok": True, "uid": uid, "nickName": name, "recover": rec}
 
 
 @app.post("/api/auth/pwd")
-def auth_pwd(payload: dict = Body(...)):
+def auth_pwd(response: Response, payload: dict = Body(...)):
     """昵称+密码登录。连续错 5 次锁 10 分钟，防暴力试密码。"""
     db = load_db()
     name = (payload.get("name") or "").strip()
@@ -2567,6 +2562,7 @@ def auth_pwd(payload: dict = Body(...)):
     a["fails"] = 0
     a["lock"] = 0
     save_db(db)
+    identity.issue(response,a["uid"])
     return {"ok": True, "uid": a["uid"], "nickName": a["name"]}
 
 
@@ -2586,7 +2582,10 @@ def auth_reset(payload: dict = Body(...)):
     a["pwd"] = _pwd_hash(pwd, a["salt"])
     a["fails"] = 0
     a["lock"] = 0
-    save_db(db)
+    with storage.sql(True) as c:
+        storage.write(c,db)
+        c.execute('delete from sessions where uid=?',(a['uid'],))
+        c.execute('delete from grants where uid=?',(a['uid'],))
     return {"ok": True}
 
 
@@ -2624,39 +2623,102 @@ def auth_merge(payload: dict = Body(...)):
 # 百词斩官方文创实物商品（照抄真实商品名/到手价；1000铜板抵1元）
 # 支付环节为模拟：仅扣虚拟铜板，不发生真实交易
 _SHOP_GOODS = {
-    "diandianjiao": {"name": "百词斩 免手撕滚轮点点胶", "cost": 5900, "price": "5.9元"},
-    "indexsticker": {"name": "百词斩 索引贴（马卡龙色）", "cost": 900, "price": "0.9元"},
-    "marker":       {"name": "百词斩 双头记号笔（马卡龙/复古）", "cost": 14900, "price": "14.9元"},
-    "cornell":      {"name": "百词斩 康奈尔笔记本（三色装）", "cost": 14800, "price": "14.8元"},
+    "diandianjiao": {
+        "name": "免手撕滚轮点点胶",
+        "cost": 5900,
+        "img": "/up/bbeab3687a994f3e.png"
+    },
+    "indexsticker": {
+        "name": "索引贴（马卡龙色）",
+        "cost": 900,
+        "img": "/up/c822aefb092c428e.png"
+    },
+    "marker": {
+        "name": "双头记号笔（马卡龙/复古）",
+        "cost": 14900,
+        "img": "/up/4e0ae9c30069455d.png"
+    },
+    "cornell": {
+        "name": "康奈尔笔记本（三色装）",
+        "cost": 14800,
+        "img": "/up/cfa6cfa3b79444c9.png"
+    },
+    "pen_static": {
+        "name": "按动静音中性笔（ST笔尖）",
+        "cost": 5000,
+        "img": "/up/28d18caa15e24b0b.png"
+    },
+    "timer": {
+        "name": "多功能静音计时器",
+        "cost": 31600,
+        "img": "/up/66c5d65a16084a24.png"
+    },
+    "pen_spin": {
+        "name": "双头转转笔（速干中性笔）",
+        "cost": 9800,
+        "img": "/up/26f4447488b341b8.jpg"
+    },
+    "index_candy": {
+        "name": "5色糖果哑光索引贴（100枚）",
+        "cost": 5900,
+        "img": "/up/198eaa31bd024865.jpg"
+    },
+    "sticky": {
+        "name": "便利贴（120张可撕）",
+        "cost": 3500,
+        "img": "/up/313be39712104163.jpg"
+    },
+    "oops": {
+        "name": "oops! 纠错本（B5平铺）",
+        "cost": 9900,
+        "img": "/up/24e812632f484e61.jpg"
+    },
+    "wordgame": {
+        "name": "英语单词拼词字母棋",
+        "cost": 27900,
+        "img": "/up/85a3ec00ac9d4b19.jpg"
+    },
+    "case_silicone": {
+        "name": "单词机官方硅胶保护壳",
+        "cost": 39000,
+        "img": "/up/e28f2dee83154a40.png"
+    },
+    "case_bag": {
+        "name": "单词机收纳保护套装",
+        "cost": 15000,
+        "img": "/up/9849ae83e9284255.png"
+    }
 }
+@app.get('/api/shop/goods')
+def shop_goods():return {'goods':[dict(g,id=k) for k,g in _SHOP_GOODS.items()]}
 
+@app.get('/api/shop/orders')
+def shop_orders(request:Request):
+    return {'orders':load_db()['users'][request.state.uid].get('orders',[])}
 
-@app.get("/api/shop/goods")
-def shop_goods():
-    """铜板商城商品清单（照抄百词斩官方铜板商城）。"""
-    return {"goods": [{"id": k, **v} for k, v in _SHOP_GOODS.items()]}
+@app.post('/api/shop/redeem')
+def shop_redeem(payload:dict):
+    db=load_db();u=db['users'][payload['uid']];g=_SHOP_GOODS.get(payload.get('goodsId'))
+    coins=payload.get('coinUse',0);nonce=payload.get('requestId','')
+    if not g or not nonce or type(coins)!=int:raise HTTPException(400,'请确认兑换信息')
+    orders=u.setdefault('orders',[])
+    for item in orders:
+        if item.get('requestId')==nonce:return item
+    if not 0<=coins<=min(u['points'],g['cost']*4//10):raise HTTPException(400,'铜板不足或超过抵扣上限')
+    cents=(g['cost']-coins+5)//10
+    if round(u['balance']*100)<cents:raise HTTPException(400,'模拟余额不足')
+    u['points']-=coins;u['balance']=round(u['balance']-cents/100,2)
+    order=dict(orderId=_uid(),name=g['name'],ts=_now(),status='待收货',coinUsed=coins,balPaid=cents/100,requestId=nonce)
+    orders.insert(0,order);save_db(db);return order
 
+@app.post('/api/shop/receive')
+def receive(payload:dict):
+    db=load_db()
+    for item in db['users'][payload['uid']].get('orders',[]):
+        if item['orderId']==payload.get('orderId'):
+            item['status']='已收货';save_db(db);return {'ok':True}
+    raise HTTPException(404,'未找到订单')
 
-@app.post("/api/shop/redeem")
-def shop_redeem(payload: dict = Body(...)):
-    """用铜板兑换商品：扣 points，写入 user.redeemed，余额不足或重复领取当天受限。"""
-    db = load_db()
-    uid = payload.get("uid", "")
-    gid = payload.get("goodsId", "")
-    if not uid or uid not in db.get("users", {}):
-        return JSONResponse({"error": "请先登录"}, status_code=401)
-    g = _SHOP_GOODS.get(gid)
-    if not g:
-        return JSONResponse({"error": "商品不存在"}, status_code=404)
-    user = get_user(db, uid)
-    pts = int(user.get("points", 0) or 0)
-    if pts < g["cost"]:
-        return JSONResponse({"error": "铜板不足，先去学习任务/闯关赚铜板"}, status_code=400)
-    user["points"] = pts - g["cost"]
-    rec = user.setdefault("redeemed", [])
-    rec.append({"goodsId": gid, "name": g["name"], "cost": g["cost"], "ts": _now()})
-    save_db(db)
-    return {"ok": True, "name": g["name"], "cost": g["cost"], "points": user["points"]}
 
 
 # ============ 督学每日任务领铜板（照抄百词斩任务中心）============
@@ -2739,3 +2801,6 @@ def tutor_claim(payload: dict = Body(...)):
     save_db(db)
     return {"ok": True, "task": t["name"], "reward": reward,
             "points": user["points"], "streak": _tutor_streak_days(user)}
+
+from . import learning, practice, link
+for module in (learning,practice,link):app.include_router(module.router)
