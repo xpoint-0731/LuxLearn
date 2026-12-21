@@ -54,13 +54,62 @@ const Lux=(()=>{
  const kinds=['单选','判断','填空','简答','计算'];
  function train(id,t='new',kp=''){focus=id;target=kp;tab=t;filters={};go('practice',center)}
  async function center(){const key=epoch;if(!docs.some(d=>d.id===focus))focus='demo';const d=docs.find(d=>d.id===focus);const [p,l]=await Promise.all([get('knowledge/'+focus),get('review')]);if(key!==epoch)return;points=p;log=l;
- prac.innerHTML=head('练习中心','每个知识点只看最近五次有效作答，自查不计分。',bt('旧版练习与打卡','legacy'))+`<div class="lx-tabs">${[['new','自主练习'],['map','知识光谱'],['log','错题本']].map(([k,v])=>bt(v,'tab',k,k===tab)).join('')}</div><label ${tab==='log'?'hidden':''}>练习资料 · 课程 / 章节<select id="lx-doc">${docs.map(x=>opt(x.id,[x.subject,x.chapter,x.title].filter(Boolean).join(' / '),focus)).join('')}</select></label><div id="studio"></div>`;
- $('lx-doc').onchange=e=>train(e.target.value,tab);if(tab==='map')return graph();if(tab==='log')return wrong();
- $('studio').innerHTML=panel(`<label>知识点<select id="lx-kp">${opt('','全部知识点')+points.map(x=>opt(x.id,x.name,target)).join('')}</select></label>`+bar(`<label>题数<select id="qty">${[3,5,10].map(x=>opt(x,x+' 道',5)).join('')}</select></label>`,`<label>难度<select id="level"><option value="1">基础</option><option value="2">进阶</option><option value="3">挑战</option></select></label>`)+bar(...kinds.map((x,i)=>tick('kind'+i,x,true)))+'<p class="lx-caption">本地题库不收费。勾选后由 DeepSeek 出卷，题目直接显示在下一页；想聊天请点「问助手」。</p>'+consent('所选知识点的原文摘录')+bar(bt('生成练习','start','',true),bt('阅读原文','read',d.id),bt('问助手','ask')))+`<div class="lx-row"><div>${uiIcon('layers')}</div><div><h3>${points.length} 个知识点</h3><p>${points.filter(x=>x.state==='待复习').length} 个待复习 · ${points.filter(x=>x.state==='逐步掌握').length} 个逐步掌握</p></div>${bt('查看光谱','map',focus)}</div>`;if(preselect){$('qty').value=preselect;preselect=''}
+ prac.innerHTML=head('练习中心','每个知识点只看最近五次有效作答，自查不计分。',bt('旧版练习与打卡','legacy'))+`<div class="lx-tabs">${[['new','自主练习'],['map','知识光谱'],['log','错题本'],['short','简答记录']].map(([k,v])=>bt(v,'tab',k,k===tab)).join('')}</div><label ${['log','short'].includes(tab)?'hidden':''}>练习资料 · 课程 / 章节<select id="lx-doc">${docs.map(x=>opt(x.id,[x.subject,x.chapter,x.title].filter(Boolean).join(' / '),focus)).join('')}</select></label><div id="studio"></div>`;
+ $('lx-doc').onchange=e=>train(e.target.value,tab);if(tab==='map')return graph();if(tab==='log')return wrong();if(tab==='short')return shortHistory();
+ $('studio').innerHTML=panel(`<label>知识点<select id="lx-kp">${opt('','全部知识点')+points.map(x=>opt(x.id,x.name,target)).join('')}</select></label>`+bar(`<label>题数<select id="qty">${[3,5,10].map(x=>opt(x,x+' 道',5)).join('')}</select></label>`,`<label>难度<select id="level"><option value="1">基础</option><option value="2">进阶</option><option value="3">挑战</option></select></label>`)+bar(...kinds.map((x,i)=>tick('kind'+i,x,true)))+tick('lx-consent','<span id="practice-scope"></span>')+'<p class="lx-caption" id="practice-fee"></p>'+bar(bt('生成练习','start','',true),bt('阅读原文','read',d.id),bt('问助手','ask')))+`<div class="lx-row"><div>${uiIcon('layers')}</div><div><h3>${points.length} 个知识点</h3><p>${points.filter(x=>x.state==='待复习').length} 个待复习 · ${points.filter(x=>x.state==='逐步掌握').length} 个逐步掌握</p></div>${bt('查看光谱','map',focus)}</div>`;if(preselect){$('qty').value=preselect;preselect=''}
+ const scope=()=>{
+   const short=check('kind3');
+   $('practice-scope').textContent='同意将所选知识点摘录发给 DeepSeek 出题'+(short?'，并在交卷时发送简答题、我的作答和评分依据进行批改':'');
+   $('practice-fee').textContent=short?'出题和批改可能分别计费。交卷前可取消批改，也可先用本地题库，只在交卷时开启批改。':'默认使用免费本地题库，DeepSeek 出题可能计费。';
+ };
+ $('kind3').onchange=()=>{if(check('kind3'))$('lx-consent').checked=false;scope()};scope();
  }
- async function start(old,variant=false){const mid=old?old.mid:focus,p=old?{retry:old.id,variant,consent:variant&&check('variant-ai')}:{count:+val('qty'),level:+val('level'),kp:val('lx-kp'),kinds:kinds.filter((x,i)=>check('kind'+i)),consent:check('lx-consent')};if(!old&&!p.kinds.length)throw Error('至少选择一种题型');const key=epoch;const set=await get('practice',{mid,...p});if(key!==epoch)return;dlg.close();focus=mid;paper=set;prac.innerHTML=head('完成这组练习',set.engine+' · '+set.questions.length+' 道'+(set.requested>set.questions.length?'（可靠题目不足，已按实际数量生成）':''),bt('退出本组','tab','new'))+info(set.notice)+set.questions.map((q,i)=>panel(`<small>第 ${i+1} 题 / ${h(q.kind)} · ${h(q.engine)}</small><h3>${h(q.stem)}</h3>`+(q.options.length?q.options.map(o=>`<label class="lx-opt"><input type="radio" name="q${i}" value="${h(o)}">${h(o)}</label>`).join(''):field('q'+i,q.kind==='简答'?'写出思路 · 自查题':'填写数值，不带单位','',q.kind==='简答')))).join('')+(set.questions.some(q=>q.kind==='简答')?consent('简答题、作答和评分依据'):'')+bt('交卷并核对','submit','',true);window.scrollTo(0,0)}
- async function submit(){const answers=Object.fromEntries(paper.questions.map((q,i)=>[q.qid,document.querySelector(`input[name=q${i}]:checked`)?.value||val('q'+i)]));const key=epoch,r=await get('practice/'+paper.id+'/submit',{answers,consent:check('lx-consent')});if(key!==epoch)return;log=r.results;prac.innerHTML=`<section class="lx-done">${head(r.valid?'答对 '+r.right+' / '+r.valid+' · '+Math.round(100*r.right/r.valid)+'%':'本组请自查',`今日学习光谱已点亮 · 获得 ${r.reward} 铜板 · 自查 ${r.results.length-r.valid} 道`)}${bar(bt('查看知识光谱','map',focus,true),bt('再练一组','train',focus),bt('错题本','tab','log'))}</section>`+info(r.notice)+tick('variant-ai','允许 DeepSeek 根据错题和知识点生成变式')+r.results.map(x=>panel(result(x))).join('');window.scrollTo(0,0);refreshMeThen(()=>{})}
- function result(x){return `<small class="${x.correct===false?'miss':x.correct===true?'hit':'self-check'}">${h(x.reason)} · ${h(x.judge)}</small><h3>${h(x.stem)}</h3><p>你的答案：${h(x.given)}</p>${x.comment?`<div class="lx-info"><b>DeepSeek 评语</b><p>${h(x.comment)}</p></div>`:''}<details ${x.correct===true?'':'open'}><summary>核对答案与解析</summary><p>${h(x.answer)} · ${h(x.explanation)}</p></details><blockquote>${h(x.quote)}</blockquote>`+bar(bt('原文依据','cite',x.id),bt('追问提示','why',x.id),...(x.correct===false?[bt('重做','retry',x.id),bt('变式验证','variant',x.id,true)]:[]))}
+ const isShort=x=>x.kind==='简答';
+ async function start(old,variant=false){
+   const mid=old?old.mid:focus,p=old?{retry:old.id,variant,consent:variant&&check('variant-ai')}:{count:+val('qty'),level:+val('level'),kp:val('lx-kp'),kinds:kinds.filter((x,i)=>check('kind'+i)),consent:check('lx-consent')};
+   if(!old&&!p.kinds.length)throw Error('至少选择一种题型');
+   const agreed=!old&&p.consent&&p.kinds.includes('简答');
+   const key=epoch,set=await get('practice',{mid,...p});if(key!==epoch)return;
+   dlg.close();focus=mid;paper=set;
+   const n=set.questions.filter(isShort).length;
+   const box=n?`<section class="lx-grade">${tick('grade-consent','同意交卷时将 '+n+' 道简答题、我的作答和评分依据发给 DeepSeek 批改（可能计费）',agreed)}<small>只评本组简答，不计入正确率和掌握度。</small></section>`:'';
+   prac.innerHTML=head('完成这组练习',set.engine+' · '+set.questions.length+' 道'+(set.requested>set.questions.length?'（可靠题目不足，已按实际数量生成）':''),bt('退出本组','tab','new'))+info(set.notice)+
+     set.questions.map((q,i)=>panel(`<small>第 ${i+1} 题 / ${h(q.kind)} · ${h(q.engine)}</small><h3>${h(q.stem)}</h3>`+(q.options.length?q.options.map(o=>`<label class="lx-opt"><input type="radio" name="q${i}" value="${h(o)}">${h(o)}</label>`).join(''):field('q'+i,isShort(q)?'写出判断和理由':'填写数值，不带单位','',isShort(q))))).join('')+box+bt('交卷并核对','submit','',true)+'<p role="status" id="grade-progress"></p>';
+   if(n){const sync=()=>prac.querySelector('[data-lux=submit]').textContent=check('grade-consent')?'交卷并请 DeepSeek 批改':'交卷 · 简答自查';$('grade-consent').onchange=sync;sync()}
+   window.scrollTo(0,0)
+ }
+ async function submit(){
+   const answers=Object.fromEntries(paper.questions.map((q,i)=>[q.qid,document.querySelector(`input[name=q${i}]:checked`)?.value||val('q'+i)]));
+   const key=epoch,box=$('grade-consent'),agreed=check('grade-consent'),progress=$('grade-progress');
+   if(box)box.disabled=true;
+   if(agreed)progress.textContent=`正在等待 DeepSeek 批改 ${paper.questions.filter(isShort).length} 道简答题…`;
+   try{
+     const r=await get('practice/'+paper.id+'/submit',{answers,consent:agreed});
+     if(key!==epoch)return;showResults(r);refreshMeThen(()=>{});
+   }finally{if(box)box.disabled=false;progress.textContent=''}
+ }
+ function showResults(r){
+   log=r.results;
+   const total=log.filter(isShort).length,graded=log.filter(x=>isShort(x)&&x.comment).length;
+   const ai=total?`<section class="lx-grade" role="status"><strong>DeepSeek 批改 ${graded} / ${total} 道</strong><p>简答评语供参考，不计入正确率和掌握度。</p>${info(r.notice)}${graded<total?bt('补评未批改的 '+(total-graded)+' 道简答','supplement','',true):''}</section>`:'';
+   prac.innerHTML=`<section class="lx-done">${head(r.valid?'答对 '+r.right+' / '+r.valid+' · '+Math.round(100*r.right/r.valid)+'%':graded?'简答评语已更新':'已交卷 · 请核对答案',`今日学习光谱已点亮 · 获得 ${r.reward} 铜板 · 计分 ${r.valid} 道`)}${bar(bt('查看知识光谱','map',focus,true),bt('再练一组','train',focus),bt('错题本','tab','log'),...(total?[bt('简答记录','tab','short')]:[]))}</section>`+ai+(log.some(x=>x.correct===false)?tick('variant-ai','允许 DeepSeek 根据错题和知识点生成变式'):'')+log.map(x=>panel(result(x))).join('');window.scrollTo(0,0)
+ }
+ function shortHistory(){
+   const rows=log.filter(isShort);
+   $('studio').innerHTML='<p class="lx-caption">按交卷时间倒序排列。补评只发送所选题目，不会再次计分。</p>'+(rows.map(x=>`<details class="lx-panel" id="attempt-${x.id}"><summary>${h(x.comment?'已批改':'未批改')} · ${h(x.title)} · ${new Date(x.ts*1000).toLocaleString()}<br>${h(x.stem)}</summary><div>${shortBody(x)}</div></details>`).join('')||panel('暂无简答作答。先在自主练习中选择简答题。'));
+ }
+ function shortBody(x,msg=''){return result(x)+info(msg)+(x.comment?'':bt('请 DeepSeek 补评本题','supplement',x.id,true))}
+ async function supplement(x){
+   if(!confirm(`将${x?'本题':'本组尚未批改的简答题'}的题干、作答和评分依据发送给 DeepSeek 补评？可能计费，不会重复计分。`))return;
+   const key=epoch,path=x?(x.paperId||'history'):paper.id;
+   const r=await get('practice/'+path+'/grade',{consent:true,attemptId:x?.id});
+   if(key!==epoch)return;
+   if(!x)return showResults(r);
+   Object.assign(x,r.results.find(v=>v.id===x.id));
+   $('attempt-'+x.id).querySelector('summary').firstChild.textContent=(x.comment?'已批改':'未批改')+' · '+x.title+' · '+new Date(x.ts*1000).toLocaleString();
+   $('attempt-'+x.id).querySelector('div').innerHTML=shortBody(x,x.comment?'':r.notice);
+ }
+ function result(x){return `<small class="${x.correct===false?'miss':x.correct===true?'hit':'self-check'}">${h(x.reason)} · ${h(x.judge)}</small><h3>${h(x.stem)}</h3><p>你的答案：${h(x.given)}</p>${x.comment?`<div class="lx-grade lx-comment"><b>DeepSeek 评语</b><p>${h(x.comment)}</p></div>`:''}<details ${x.correct===true?'':'open'}><summary>核对答案与解析</summary><p>${h(x.answer)} · ${h(x.explanation)}</p></details><blockquote>${h(x.quote)}</blockquote>`+bar(bt('原文依据','cite',x.id),bt('追问提示','why',x.id),...(x.correct===false?[bt('重做','retry',x.id),bt('变式验证','variant',x.id,true)]:[]))}
  const states=['未学习','练习不足','待复习','逐步掌握'],symbols=['○','◐','△','●'];
  function graph(){zoom=1;const pos=new Map(),depth=(k,seen=new Set())=>{const p=points.find(x=>x.id===k.parent);if(!p||seen.has(p))return 0;seen.add(p);return Math.min(5,1+depth(p,seen))};let width=560;points.forEach((k,i)=>{const x=166+depth(k)*190;pos.set(k.id,[x,i*76+45]);width=Math.max(width,x+196)});const height=Math.max(190,points.length*76+16),root=height/2;
  const paths=points.map(k=>{const [x,y]=pos.get(k.id),[a,b]=pos.get(k.parent)||[-50,root];return `<path d="M${a+156} ${b} C${a+185} ${b},${x-30} ${y},${x} ${y}"/>`}).join('');
@@ -74,7 +123,7 @@ const Lux=(()=>{
  function wrong(){const seen=new Set(),fixed=new Set(log.filter(x=>x.correct&&x.retry).map(x=>x.retry)),rows=[];for(const x of log){const key=JSON.stringify([x.mid,x.kp,x.stem]);if(seen.has(key)||x.correct!==false)continue;seen.add(key);rows.push({...x,status:fixed.has(x.id)?'已验证':'待重做'})}
  const pick=(key,title,items)=>`<label>${title}<select data-filter="${key}">${opt('','全部')+[...new Set(items.filter(Boolean))].map(v=>opt(v,v,filters[key])).join('')}</select></label>`;
  $('studio').innerHTML=bar(pick('subject','课程',rows.map(x=>x.subject)),pick('kp','知识点',rows.map(x=>x.pointName||x.kp)),pick('status','状态',['待重做','已验证']))+tick('variant-ai','允许 DeepSeek 根据该题与知识点生成变式')+(rows.filter(x=>Object.entries(filters).every(([k,v])=>!v||v===(k==='kp'?x.pointName||x.kp:x[k]))).map(x=>panel(`<small>${h(x.title)} · ${h(x.pointName||x.kp)} · ${x.status}</small><br>`+result(x)+`<details><summary>同题作答历史</summary>${log.filter(y=>y.mid===x.mid&&y.kp===x.kp&&y.stem===x.stem).map(y=>`<p>${new Date(y.ts*1000).toLocaleDateString()} · ${h(y.given)} · ${h(y.reason)}</p>`).join('')}</details>`)).join('')||panel('这里还没有符合条件的错题。'));all('[data-filter]').forEach(el=>el.onchange=()=>{filters[el.dataset.filter]=el.value;wrong()})}
- async function prefs(){const r=await get('ai/status');settings.innerHTML=head('外观与体验','知光 LuxLearn · v0.5.1 折光 · '+(r.build||'本地开发版'))+panel(`<label>主题模式<select id="theme-pick">${[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([k,t])=>opt(k,t,localStorage.lux_theme||'system')).join('')}</select></label>`+tick('juice','增强动效',localStorage.luxMotion!=='off')+'<p>关闭后恢复简洁过渡；系统的减少动态效果设置优先。</p>')+panel(`<h2>知光助手 · ${h(r.state)}</h2><p>${h(r.model)} / 仅在明确同意后发送所选文字。没有可靠结果时使用本地规则。</p>`+bt('刷新状态','refresh','page-settings'))+panel('<h2>LuxLink · 本地只读授权</h2><p>指定外部客户端可读的资料及相关作答，24 小时有效。新授权替换旧凭据。</p>'+(isSignedIn()?docs.map((d,i)=>tick('grant'+i,h(d.title))).join('')+bar(bt('签发只读凭据','grant'),bt('撤销全部授权','revoke')):bt('登录','login')));
+ async function prefs(){const r=await get('ai/status');settings.innerHTML=head('外观与体验','知光 LuxLearn · v0.5.2 折光 · '+(r.build||'本地开发版'))+panel(`<label>主题模式<select id="theme-pick">${[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([k,t])=>opt(k,t,localStorage.lux_theme||'system')).join('')}</select></label>`+tick('juice','增强动效',localStorage.luxMotion!=='off')+'<p>关闭后恢复简洁过渡；系统的减少动态效果设置优先。</p>')+panel(`<h2>知光助手 · ${h(r.state)}</h2><p>${h(r.model)} / 仅在明确同意后发送所选文字。没有可靠结果时使用本地规则。</p>`+bt('刷新状态','refresh','page-settings'))+panel('<h2>LuxLink · 本地只读授权</h2><p>指定外部客户端可读的资料及相关作答，24 小时有效。新授权替换旧凭据。</p>'+(isSignedIn()?docs.map((d,i)=>tick('grant'+i,h(d.title))).join('')+bar(bt('签发只读凭据','grant'),bt('撤销全部授权','revoke')):bt('登录','login')));
  $('theme-pick').onchange=e=>{localStorage.lux_theme=e.target.value;syncTheme()};$('juice').onchange=e=>{localStorage.luxMotion=e.target.checked?'on':'off';motion()}}
  // In-memory only. Closing the panel never discards a response still in flight.
  const threads=new Map();
@@ -147,7 +196,7 @@ const Lux=(()=>{
  case 'organize':return organize();case 'edit':return edit(doc);case 'save':return save();case 'draft':{const d=doc,start=+val('from'),end=+val('to');if(!Number.isInteger(start)||start<1||!Number.isInteger(end)||end<start||end>d.sources.length)throw Error('请检查段落范围');const response=await get(readPath(d.id)+'/organize',{start,end,consent:check('lx-consent')});if(d===doc&&dlg.open&&$('range'))edit({...d,...response});return}
  case 'versions':return modal('查看历史版本',Array.from({length:doc.version},(_,i)=>bt('v'+(i+1),'version',i+1)).join(' ')+'<div id="old-version"></div>');case 'version':{const d=await get(readPath(doc.id)+'?v='+k);$('old-version').textContent=d.title+'\n'+d.summary+'\n'+d.practice;return}
  case 'publish':return publish();case 'clear':return clear();case 'legacy':return openView('page-tutor');case 'train':return train(k);case 'map':return train(k,'map');case 'tab':return train(focus,k);case 'focus':return train(focus,'new',k);
- case 'start':return start();case 'retry':case 'variant':return start(old,a==='variant');case 'submit':return submit();case 'cite':return read(old.mid,old.source);case 'backsource':return read(focus,k);
+ case 'start':return start();case 'retry':case 'variant':return start(old,a==='variant');case 'submit':return submit();case 'supplement':return supplement(old);case 'cite':return read(old.mid,old.source);case 'backsource':return read(focus,k);
  case 'node':return node(k);case 'weak':return weak();case 'in':case 'out':return scale(a==='in'?1.2:1/1.2);case 'draw':case 'list':$('graph').hidden=a==='list';$('graph-list').hidden=a!=='list';return;
  case 'wrong':return openWrong();case 'weakest':return weakest();case 'ask':return ask();case 'why':return ask(old);case 'explain':$('ask-text').value='请给出完整解析，逐步说明依据：'+(messages().at(-1)?.question||'');$('ask-text').focus();return;case 'send':return send();case 'note':return add(reply);case 'answer-source':return read(ctx.materialId,k);case 'week':return week();case 'schedule':await get('tasks',{mid:focus,lines:val('week').split('\n')});dlg.close();return openView('page-workspace');case 'done':await get('tasks/'+k,{});return plans();
  case 'grant':{const ids=docs.filter((d,i)=>check('grant'+i)).map(x=>x.id);if(!ids.length)throw Error('请勾选授权资料');const data=await get('link/grant',{ids});modal('只显示一次 · 请妥善保管','<p>仅放在可信客户端的 LUX_LINK_TOKEN 中，不要发到聊天或代码库。</p><textarea readonly>'+h(data.token)+'</textarea>');return}
@@ -160,6 +209,6 @@ const Lux=(()=>{
    exit.onfinish=()=>{if(header===$('lens-title'))dlg.close()};
  }
  dlg.onclose=()=>{if(!dlg.open)dlg.replaceChildren()};
- document.addEventListener('click',async e=>{const b=e.target.closest('[data-lux]');if(!b||b.ariaBusy==='true')return;const a=b.dataset.lux;const wait=b.matches('button')&&['upload','draft','create','start','submit','send','save','variant','retry','grant','schedule','explain'].includes(a);const original=b.textContent;if(wait){b.disabled=true;b.ariaBusy='true';b.textContent=a==='draft'?'正在整理并核对引用…':'处理中…'}try{await action(a,b.dataset.key)}catch(err){fail(err)}finally{if(wait&&b.isConnected){b.disabled=false;b.ariaBusy='false';b.textContent=a==='send'?(check('ask-consent')?'发送给 DeepSeek':'获取本地提示'):original}}});
+ document.addEventListener('click',async e=>{const b=e.target.closest('[data-lux]');if(!b||b.ariaBusy==='true')return;const a=b.dataset.lux;const wait=b.matches('button')&&['upload','draft','create','start','submit','supplement','send','save','variant','retry','grant','schedule','explain'].includes(a);const original=b.textContent;if(wait){b.disabled=true;b.ariaBusy='true';b.textContent=a==='draft'?'正在整理并核对引用…':a==='supplement'||(a==='submit'&&check('grade-consent'))?'正在批改…':'处理中…'}try{await action(a,b.dataset.key)}catch(err){fail(err)}finally{if(wait&&b.isConnected){b.disabled=false;b.ariaBusy='false';b.textContent=a==='send'?(check('ask-consent')?'发送给 DeepSeek':'获取本地提示'):original}}});
  return {mount,delivery,detail,polish:()=>run(polish),clear,plans:()=>run(plans)};
 })();

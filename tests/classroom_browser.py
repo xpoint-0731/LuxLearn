@@ -1,6 +1,7 @@
 """Run separately: python tests/classroom_browser.py (requires Playwright + Edge)."""
 
-import os, sys, tempfile, threading, socket
+import json, os, sys, tempfile, threading, socket
+from unittest.mock import patch
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import uvicorn
@@ -80,6 +81,59 @@ with socket.socket() as sock:
         act("variant")
         expect(p.locator("#page-practice .lx-panel")).to_have_count(1)
         print("practice to variant OK")
+        p.goto(url + "#market")
+        p.goto(url + "#practice")
+        calls = []
+
+        def synthetic(task, text, *args, **kwargs):
+            data = json.loads(text)
+            if isinstance(data, dict):
+                return {}  # Exercise local fallback with explicit grading consent.
+            calls.append(data)
+            return {"comments": {x["qid"]: "批改反馈：" + x["user"] for x in data}}
+
+        def start_short():
+            p.select_option("#qty", "3")
+            for i in [0, 1, 2, 4]:
+                p.uncheck(f"#kind{i}")
+            expect(p.locator("#lx-consent")).not_to_be_checked()
+            p.check("#lx-consent")
+            act("start")
+            expect(p.locator("#grade-consent")).to_be_checked()
+            for i in range(3):
+                p.fill("#q" + str(i), "合成答案" + str(i))
+
+        with patch("backend.practice.ask", side_effect=synthetic):
+            start_short()
+            expect(p.locator("[data-lux=submit]")).to_contain_text("DeepSeek")
+            act("submit")
+            expect(p.locator(".lx-comment")).to_have_count(3)
+            expect(p.locator(".lx-comment").nth(1)).to_contain_text(
+                "批改反馈：合成答案1"
+            )
+            assert len(calls) == 1
+            act("train")
+            start_short()
+            p.uncheck("#grade-consent")
+            act("submit")
+            expect(p.locator(".lx-grade")).to_contain_text("未授权")
+            assert len(calls) == 1
+            p.once("dialog", lambda dialog: dialog.accept())
+            act("supplement")
+            expect(p.locator(".lx-comment")).to_have_count(3)
+            assert len(calls) == 2
+            act("train")
+            start_short()
+            p.uncheck("#grade-consent")
+            act("submit")
+            p.locator("[data-lux=tab][data-key=short]").click()
+            recent = p.locator("#studio details.lx-panel").first
+            recent.locator("summary").first.click()
+            p.once("dialog", lambda dialog: dialog.accept())
+            act("supplement")
+            expect(recent.locator(".lx-comment")).to_contain_text("合成答案2")
+            assert len(calls) == 3 and len(calls[-1]) == 1
+            print("one consent, revoke, batch and history grading OK")
         p.goto(url + "#library")
         act("import")
         p.set_input_files("#lx-pdf", root / "examples" / "导数与连续性.pdf")

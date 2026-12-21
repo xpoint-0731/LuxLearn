@@ -219,7 +219,7 @@ async def lifespan(app):
     storage.init()
     yield
 
-app = FastAPI(title="知光 LuxLearn",version="0.5.1",dependencies=[Depends(identity.identify)],lifespan=lifespan)
+app = FastAPI(title="知光 LuxLearn",version="0.5.2",dependencies=[Depends(identity.identify)],lifespan=lifespan)
 app.post('/api/auth/logout')(identity.signout)
 
 @app.get('/api/v1/session')

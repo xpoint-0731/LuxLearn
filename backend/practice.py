@@ -267,14 +267,9 @@ def submit(request: Request, pid: str, p: dict):
         for q in questions
     ):
         raise HTTPException(422, "请答完本组后再交卷，每题最多 1000 字")
-    short = [{**q, "user": answers[q["qid"]]} for q in questions if q["kind"] == "简答"]
-    extra = ask(
-        "根据摘录辅助评阅简答，指出遗漏条件，不判定掌握度。返回 {comments:{题号qid:评语}}",
-        dump(short),
-        bool(short) and p.get("consent") is True,
-        1200,
-        low=True,
-    ).get("comments", {})
+    grade_requested = p.get("consent") is True and any(
+        q["kind"] == "简答" for q in questions
+    )
     with sql(True) as c:
         previous = c.execute("select result from papers where id=?", (pid,)).fetchone()[
             0
@@ -289,11 +284,7 @@ def submit(request: Request, pid: str, p: dict):
             comment = ""
             if kind == "简答":
                 ok = None
-                comment = extra.get(q["qid"], "") if isinstance(extra, dict) else ""
-                if not isinstance(comment, str):
-                    comment = ""
-                if comment:
-                    judge = "AI 辅助评阅 · 自查"
+                judge = "简答自查"
             elif kind == "计算" or (kind == "填空" and scalar(ref) is not None):
                 ok = (
                     scalar(a) == scalar(ref)
@@ -319,6 +310,7 @@ def submit(request: Request, pid: str, p: dict):
                 pointName=next(
                     (k["name"] for k in d["points"] if k["id"] == q["kp"]), q["kp"]
                 ),
+                paperId=pid,
                 mid=mid,
                 title=d["title"],
                 subject=d["subject"],
@@ -347,14 +339,153 @@ def submit(request: Request, pid: str, p: dict):
         write(c, db)
         payload = dict(
             results=result,
-            notice=notice("部分简答未获有效评语，请自行核对。")
-            if short
-            and p.get("consent") is True
-            and any(x["kind"] == "简答" and not x["comment"] for x in result)
-            else "",
             reward=reward,
             valid=len(valid),
             right=sum(x["correct"] for x in valid),
         )
+        # Commit answers and rewards once, before any external call.
+        grading_summary(payload, grade_requested, "评阅尚未完成，请稍后查看简答记录。")
+        if grade_requested:
+            ticket = reserve(c, pid)
         c.execute("update papers set result=? where id=?", (dump(payload), pid))
+    if grade_requested:
+        return grade_saved(uid, pid, ticket, result)
+    return payload
+
+
+def grading_summary(payload, requested, message):
+    short = [x for x in payload["results"] if x["kind"] == "简答"]
+    graded = sum(bool(x.get("comment")) for x in short)
+    payload.update(
+        aiRequested=requested, aiTotal=len(short), aiGraded=graded, notice=""
+    )
+    if len(short) > graded:
+        payload["notice"] = (
+            message if requested else "未授权批改，简答作答未发送给 DeepSeek。"
+        )
+
+
+def reserve(c, pid):
+    # Short-lived lease prevents parallel paid requests, including across workers.
+    ticket = secrets.token_hex(12)
+    now = time.time()
+    c.execute("delete from grading where pid=? and expires<?", (pid, now))
+    if not c.execute(
+        "insert or ignore into grading values(?,?,?)", (pid, ticket, now + 180)
+    ).rowcount:
+        raise HTTPException(409, "这组简答正在批改，请稍后查看简答记录。")
+    return ticket
+
+
+def grade_comments(items):
+    # Opaque, non-positional labels avoid attaching one-based replies to the wrong answer.
+    inputs = [
+        dict(
+            qid="Q" + x["qid"],
+            stem=x["stem"],
+            quote=x["quote"],
+            reference=x["answer"],
+            scoring=x["explanation"],
+            user=x["given"],
+        )
+        for x in items
+    ]
+    raw = ask(
+        "逐题批改简答。对照题干、摘录与参考评分点，判断作答正确、部分正确、错误或依据不足。"
+        "指出具体命中点或错误，给出一条可操作的改进建议。每题只写一条不超过180字的中文评语。"
+        '只返回 JSON，格式 {"comments":{"Q2":"评语"}}。键必须逐字使用每题的 qid，不能重新编号。',
+        dump(inputs),
+        True,
+        1000 + 420 * len(items),
+        low=True,
+    )
+    comments = raw.get("comments") if isinstance(raw, dict) else None
+    valid = {}
+    if not isinstance(comments, dict) or not comments.keys() <= {
+        x["qid"] for x in inputs
+    }:
+        return valid
+    for x in items:
+        value = comments.get("Q" + x["qid"])
+        if isinstance(value, dict):
+            value = value.get("comment") or value.get("feedback")
+        if isinstance(value, str) and 0 < len(value.strip()) <= 600:
+            valid[x["id"]] = value.strip()
+    return valid
+
+
+def grade_saved(uid, pid, ticket, rows):
+    pending = [x for x in rows if x["kind"] == "简答" and not x.get("comment")]
+    try:
+        comments = grade_comments(pending)
+        message = (
+            notice("部分简答未收到有效评语，请核对答案或手动补评。")
+            if len(comments) < len(pending)
+            else "还有其他简答未批改。"
+        )
+        with sql(True) as c:
+            row = c.execute(
+                "select result from papers join grading on papers.id=grading.pid where owner=? and pid=? and ticket=?",
+                (uid, pid, ticket),
+            ).fetchone()
+            if not row:
+                raise HTTPException(409, "批改任务已过期，请查看简答记录。")
+            payload = json.loads(row[0])
+            for x in payload["results"]:
+                if x["id"] not in comments:
+                    continue
+                x.update(
+                    comment=comments[x["id"]],
+                    judge="AI 辅助评阅",
+                    reason="已批改 · 不计分",
+                )
+                c.execute(
+                    "update attempts set detail=? where id=? and owner=?",
+                    (dump(x), x["id"], uid),
+                )
+            grading_summary(payload, True, message)
+            c.execute(
+                "update papers set result=? where id=? and owner=?",
+                (dump(payload), pid, uid),
+            )
         return payload
+    finally:
+        with sql(True) as c:
+            c.execute("delete from grading where pid=? and ticket=?", (pid, ticket))
+
+
+@router.post("/api/v1/practice/{pid}/grade")
+def supplement(request: Request, pid: str, p: dict):
+    if p.get("consent") is not True:
+        raise HTTPException(422, "补评前请确认发送简答题、作答和评分依据。")
+    uid = request.state.uid
+    aid = p.get("attemptId")
+    with sql(True) as c:
+        if pid == "history" and type(aid) is int:
+            # Old saved attempts have no paperId. Resolve via their original submission.
+            row = c.execute(
+                """select id,result from papers where owner=? and result is not null
+                and exists (select 1 from json_each(papers.result,'$.results') j
+                where json_extract(j.value,'$.id')=?)""",
+                (uid, aid),
+            ).fetchone()
+        else:
+            row = c.execute(
+                "select id,result from papers where id=? and owner=?", (pid, uid)
+            ).fetchone()
+        if not row or not row["result"]:
+            raise HTTPException(404, "未找到已交答卷")
+        pid = row["id"]
+        payload = json.loads(row["result"])
+        rows = [
+            x
+            for x in payload["results"]
+            if x["kind"] == "简答"
+            and (aid is None or (type(aid) is int and x["id"] == aid))
+        ]
+        if not rows:
+            raise HTTPException(422, "未找到待评简答题")
+        if all(x.get("comment") for x in rows):
+            return payload
+        ticket = reserve(c, pid)
+    return grade_saved(uid, pid, ticket, rows)

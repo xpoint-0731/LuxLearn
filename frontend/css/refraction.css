@@ -53,3 +53,9 @@
 }
 [data-juice=off] .reply-loading{animation:none}
 @media(prefers-reduced-motion:reduce){.reply-loading{animation:none}}
+
+.lx-grade{margin:16px 0;padding:14px 16px;border-inline-start:3px solid var(--brand);background:var(--hover);line-height:1.65;overflow-wrap:anywhere}
+.lx-grade :is(strong,b){color:var(--brand)}
+.lx-comment p{white-space:pre-wrap;margin-top:6px}
+#studio details.lx-panel>summary{line-height:1.65;overflow-wrap:anywhere}
+#studio details.lx-panel[open]>summary{margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:12px}
