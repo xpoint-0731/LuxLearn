@@ -219,7 +219,7 @@ async def lifespan(app):
     storage.init()
     yield
 
-app = FastAPI(title="知光 LuxLearn",version="0.5.0",dependencies=[Depends(identity.identify)],lifespan=lifespan)
+app = FastAPI(title="知光 LuxLearn",version="0.5.1",dependencies=[Depends(identity.identify)],lifespan=lifespan)
 app.post('/api/auth/logout')(identity.signout)
 
 @app.get('/api/v1/session')
@@ -1219,10 +1219,10 @@ def _ai_noteplan_reply(ctx):
     days = [
         ("第1天", f"通读《{title}》全文，划出重点和看不懂的地方"),
         ("第2天", f"照着笔记整理{subj}知识框架，写下 3 个核心要点"),
-        ("第3天", f"把笔记里的例题逐题重做，错题标出来当天回炉"),
-        ("第4天", f"合上笔记凭记忆复述，对照查漏补缺"),
+        ("第3天", "把笔记里的例题逐题重做，错题标出来当天回炉"),
+        ("第4天", "合上笔记凭记忆复述，对照查漏补缺"),
         ("第5-6天", f"配合{subj}课后题限时练习，错题回炉"),
-        ("第7天", f"整套复盘，把这份笔记讲给室友听（费曼法）"),
+        ("第7天", "整套复盘，把这份笔记讲给室友听（费曼法）"),
     ]
     body = "\n".join(f"{d}：{t}" for d, t in days)
     more = ""

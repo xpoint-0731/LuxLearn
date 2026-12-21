@@ -8,3 +8,48 @@
 @media(prefers-reduced-motion:no-preference){[data-juice=on] :is(.lx-panel,.lx-row,.lx-done,.page.on>.workspace-grid,.page.on>.market-intro,.page.on>.shop-goods){animation:ref-in .26s var(--motion-out) both}[data-juice=on] #lens[open]{animation:slide-lens .24s var(--motion-out)}[data-juice=on] :is(.mobile-tab[aria-current] .icon,.lx-page i,.lx-panel .hit){animation:bounce-lux .37s ease-out}[data-juice=on] #theme-toggle .icon{animation:lux-orbit .48s ease-out}[data-juice=on] .shop-wallet .c{animation:coin-flip .68s ease-out}[data-juice=on] .node{animation:ref-in .36s ease-out calc(var(--i)*35ms) backwards}[data-juice=on] .rays path{animation:flow .7s ease-out}[data-juice=on] :is(.lx-btn,.lx-opt,.mobile-tab):active{scale:.96}[data-juice=on] [aria-busy=true]{background:linear-gradient(112deg,var(--solid) 30%,var(--print-warm),var(--solid) 68%) 0 0/320% 100%;animation:shine 1.3s linear infinite}[data-juice=on] .rail-nav::before,[data-juice=on] .mobile-tabs::before{content:'';position:absolute;pointer-events:none;opacity:var(--mark,0);transition:transform .26s var(--motion-out),opacity .15s}[data-juice=on] .rail-nav::before{left:0;top:0;transform:translateY(var(--dy));height:44px;width:3px;background:var(--brand);z-index:1}[data-juice=on] .rail-nav .nav-link{border-left-color:transparent}[data-juice=on] .mobile-tabs::before{left:0;top:7px;transform:translateX(calc(var(--dx) - 25px));width:50px;height:49px;background:var(--active);border-radius:12px}[data-juice=on] .mobile-tab[aria-current]::before{opacity:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .prism .lx-opt input[type=radio],.prism .lx-check input[type=checkbox]{position:static;appearance:auto;opacity:1;pointer-events:auto;clip-path:none;transform:none;flex:0 0 17px}
+
+#reply{margin-top:16px;padding:14px;border:1px solid var(--strong-line);border-radius:12px;background:var(--active);box-shadow:0 10px 28px color-mix(in srgb,var(--brand) 12%,transparent)}#reply:empty{display:none}.reply-engine{color:var(--brand);font-weight:700}.reply-notice{font-size:13px;color:var(--sub);background:var(--paper);padding:8px 10px;border-radius:8px}.reply-body{white-space:pre-wrap;line-height:1.8}.reply-loading{background:linear-gradient(90deg,transparent,var(--hover),transparent);background-size:240% 100%}/* Feedback stays inside individual controls; the mobile shell stays fixed. */
+#assistant-state,.lx-caption,.lx-info{color:var(--sub);font-size:14px;line-height:1.65}
+.lx-info{border-inline-start:3px solid var(--print-warm);padding:10px 14px;background:var(--hover);overflow-wrap:anywhere}
+#reply article{scroll-margin-top:76px;overflow-wrap:anywhere}
+#reply article+article{border-top:1px solid var(--strong-line);padding-top:14px;margin-top:14px}
+#reply article>small{display:block;line-height:1.6;margin-bottom:8px;color:var(--sub)}
+#reply .reply-body{user-select:text;margin:.6em 0}
+#lens .lx-head{z-index:3}#lens textarea{font-size:16px}
+#theme-toggle .solar{width:21px;height:21px;stroke:none}
+.solar :is(.beams,.disc,.occlusion){transform-origin:12px 12px}
+[data-theme=dark] .solar .occlusion{transform:translate(11px,-10px)}
+[data-theme=dark] .solar .disc{transform:scale(.66)}
+[data-theme=light] .solar .beams{opacity:0;transform:scale(.52) rotate(-40deg)}
+.lx-coin{position:fixed;pointer-events:none;z-index:80;width:18px;aspect-ratio:1;border-radius:50%;background:#ce793a;border:2px solid #f6c381;box-shadow:0 2px 6px #83451640;display:grid;place-items:center}
+.lx-coin::after{content:'';width:5px;height:5px;background:#764126}
+.lx-btn.saved{color:var(--solid-text);background:var(--solid)}
+.lx-done{overflow:hidden;position:relative}
+.lx-opt:has(:checked){box-shadow:inset 3px 0 var(--brand)}
+#page-practice .lx-panel:has(>.miss){border-inline-start:3px solid var(--print-warm)}
+#page-practice .lx-panel:has(>.hit){border-inline-start:3px solid var(--brand)}
+@keyframes shop-turn{0%{transform:rotateY(-145deg)}70%{transform:rotateY(20deg)}100%{transform:rotateY(0)}}
+@keyframes wave{30%{rotate:-12deg}65%{rotate:9deg}}
+@keyframes flap{0%{translate:0 3px;scale:.85 1.1}50%{translate:0 -4px;scale:1.12 .9}}
+@keyframes nudge{30%{translate:3px 0}65%{translate:-2px 0}}
+@keyframes confirm-lux{0%{scale:.98;box-shadow:inset 0 0 var(--brand)}50%{scale:1.005;box-shadow:inset 5px 0 var(--brand)}}
+@keyframes split-ray{from{translate:-110% 0}to{translate:115% 0}}
+@media(prefers-reduced-motion:no-preference){
+ [data-juice=on] .solar :is(.occlusion,.disc,.beams){transition:transform .46s cubic-bezier(.18,.86,.29,1.18),opacity .24s}
+ [data-juice=on] .mobile-tab[data-view=page-shop][aria-current] .icon{animation:shop-turn .48s ease-out}
+ [data-juice=on] .mobile-tab[data-view=page-msg][aria-current] .icon{animation:wave .36s ease-out;transform-origin:50% 95%}
+ [data-juice=on] .mobile-tab[data-view=page-workspace][aria-current] .icon{animation:flap .36s ease-out}
+ [data-juice=on] .mobile-tab[data-view=page-home][aria-current] .icon{animation:confirm-lux .29s ease-out}
+ [data-juice=on] :is(.lx-btn.saved,.lx-opt:has(:checked)){animation:confirm-lux .24s ease-out}
+ [data-juice=on] #reply .reply-body{animation:ref-in .24s ease-out}
+ [data-juice=on] .lx-panel>.miss{display:inline-block;animation:nudge .3s ease-out}
+ [data-juice=on] .lx-panel>.hit{display:inline-block}
+ [data-juice=on] .lx-done::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(108deg,transparent 35%,#fff6 48%,#f2be7c55 50%,#ace6b845 53%,transparent 68%);animation:split-ray .73s ease-out both}
+ [data-juice=on] .lx-source.chosen,[data-juice=on] #lx-src blockquote{animation:confirm-lux .46s ease-out}
+ [data-juice=on] .shop-item img{transition:transform .24s var(--motion-out)}
+ [data-juice=on] .shop-item:hover img{transform:scale(1.045) rotate(-2deg)}
+ [data-juice=on] .reply-loading{animation:shine 1.2s linear infinite}
+}
+[data-juice=off] .reply-loading{animation:none}
+@media(prefers-reduced-motion:reduce){.reply-loading{animation:none}}

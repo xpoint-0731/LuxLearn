@@ -1,3 +1,47 @@
+# v0.5.1 本地测试指南
+
+## 快速启动
+
+- 普通本地站：`.venv\Scripts\python.exe main.py --no-open`，默认 `http://127.0.0.1:3000/`，使用当前 `storage`。
+- 隔离演示站：`.venv\Scripts\python.exe demo.py --no-open`，固定 `http://127.0.0.1:32787/`，只监听本机并使用 `storage/dev-meter`。
+- 隔离 AI 演示：双击 `start-demo-ai.cmd`。它只读取项目上级的 `API.txt`，不把 Key 写入项目或数据库；每次请求仍需前端勾选授权。
+
+## 模拟账号和数据
+
+演示启动器第一次运行后生成三个账号：`小满同学`、`林间学长`、`星野同学`。口令在 `storage/dev-meter/classroom.txt`，不要提交此文件。三人拥有不同的私人资料，市场有高数、电商、库存、统计、分段函数和保本线 6 个模拟学习包；售卖、互换、购买和资料副本均为演示数据。
+
+## 验收命令
+
+```powershell
+.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests
+.venv\Scripts\python.exe -B -m ruff check --select F backend demo.py tests
+.venv\Scripts\python.exe -B -X utf8 tests/classroom_browser.py
+$env:LUX_TEST_PORT='32786'; node tests/browser.cjs
+```
+
+`tests/classroom_browser.py` 自带临时站，需要 Python Playwright 和 Edge。运行 `tests/browser.cjs` 前，在另一窗口设置 `PORT=32786`、全新临时 `LUX_STORAGE_DIR`、清空 `DEEPSEEK_KEY`，启动 `main.py --no-open`，并确保 Node 可加载 Playwright；不要把 `tests/browser.cjs` 指向个人主库或演示站，否则会写入测试记录。
+
+## AI 验收
+
+- 未配置 Key：状态为“未配置”，助手显示“未勾选授权，仅在本地处理”或“当前服务未配置 DeepSeek，未发送”。
+- 超时、认证失败、余额不足、预算不足：不自动重试，不把失败伪装为成功；本地提示继续可用。
+- 本轮真实联调仅使用合成高数材料；之前累计估算约 ¥0.0107，仍低于 ¥0.80 停止新增非必要测试阈值。该数值是内部保守估算，不等同官方账单。
+
+## 已实际验证
+
+- Python 单元回归：30 项通过（原 23 项和新增 7 项）。新增测试覆盖 3 名演示用户、6 个学习包、2100 组题型/参数组合、三档答案样例、模型题筛选、超时和局部整理。
+- Edge：320、375、390、430、768、1024、1440 像素；浅色、深色、简洁、减少动态效果共 28 组；快速切页和铜板购刷新返回通过，`deep link OK 0 issues`。
+- 390 px 独立站通过：昵称登录、模拟支付、买家阅读、未配置时助手提示和关闭重开、交卷到变式、样例 PDF 第 2 页高亮、深色 Logo 路径及减少动效优先。
+- DeepSeek 合成联调：低思考追问和 3 道结构化题通过引用核对。题目格式及引用检查不等于数学正确性证明。
+
+## 尚未验证
+
+真实手机触控、线上 HTTPS、Linux systemd、组员服务器、外部桌面 AI 客户端和真实支付没有标记为通过。
+
+---
+
+以下是上版历史记录，非本轮验收结论。
+
 # v0.5.0 本地验收记录 · 2026-12-20
 
 执行与自查：Astra / Codex。Windows、Python 3.13、Edge 无头模式。没有独立人工审查，未改动服务器。版本状态：可本地试用，不是生产上线签字。

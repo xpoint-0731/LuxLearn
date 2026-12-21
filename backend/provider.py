@@ -1,7 +1,15 @@
 """DeepSeek adapter. All fees in millionths of a yuan. No automatic retries."""
 
-import json, os, time, urllib.request
+import json, os, time, urllib.request, urllib.error
+from contextvars import ContextVar
 from .storage import sql, dump
+
+_reason = ContextVar("model_reason", default="")
+
+
+def notice(default="DeepSeek 的结果未通过格式或依据核对。"):
+    return _reason.get() or default
+
 
 MODEL = "deepseek-flash"
 URL = "https://api.deepseek.com/chat/completions"
@@ -34,8 +42,10 @@ def status():
 
 
 def chat(messages, limit=900, low=False, long=False, structured=False):
+    _reason.set("")
     key = os.getenv("DEEPSEEK_KEY")
     if not key:
+        _reason.set("当前服务未配置 DeepSeek，未发送。请使用 AI 演示启动器或配置后端。")
         return ""
     body = {
         "model": MODEL,
@@ -54,6 +64,7 @@ def chat(messages, limit=900, low=False, long=False, structured=False):
     with sql(True) as c:
         spent = c.execute("select coalesce(sum(fee),0) from calls").fetchone()[0]
         if spent >= 800000 or spent + reserved > 1000000:
+            _reason.set("联调预算不足，未发送。")
             return ""
         call = c.execute(
             "insert into calls(ts,model,status,fee) values(?,?,?,?)",
@@ -80,7 +91,21 @@ def chat(messages, limit=900, low=False, long=False, structured=False):
             return ""
         outcome = "ok"
         return text
-    except (OSError, KeyError, IndexError, ValueError, AttributeError, TypeError):
+    except urllib.error.HTTPError as exc:
+        _reason.set(
+            {401: "API 认证未通过", 402: "账户余额不足", 429: "模型请求过于频繁"}.get(
+                exc.code, f"DeepSeek 请求失败（HTTP {exc.code}）"
+            )
+        )
+        return ""
+    except OSError as exc:
+        _reason.set(
+            "DeepSeek 响应超时，未重试。"
+            if isinstance(getattr(exc, "reason", exc), TimeoutError)
+            else "未能连接 DeepSeek，请检查网络。"
+        )
+        return ""
+    except (KeyError, IndexError, ValueError, AttributeError, TypeError):
         return ""
     finally:
         with sql(True) as c:
@@ -92,6 +117,11 @@ def chat(messages, limit=900, low=False, long=False, structured=False):
 
 def ask(task, text, consent, limit=1600, low=False, long=False):
     if consent is not True or len(text) > 22000:
+        _reason.set(
+            "未勾选授权，仅在本地处理。"
+            if consent is not True
+            else "资料过长，未发送。"
+        )
         return {}
     raw = chat(
         [

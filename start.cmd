@@ -22,7 +22,9 @@ goto done
 "%PYTHON%" %PY_ARGS% -u start.py
 set "RESULT=%ERRORLEVEL%"
 if not "%RESULT%"=="0" goto done
-if "%~1"=="" (
+if "%~1"=="--demo" (
+    ".venv\Scripts\python.exe" -u demo.py %2
+) else if "%~1"=="" (
     ".venv\Scripts\python.exe" -u main.py --open-browser
 ) else (
     ".venv\Scripts\python.exe" -u main.py %*

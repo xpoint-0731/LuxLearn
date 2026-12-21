@@ -3,7 +3,9 @@
 import json, time, re, random, secrets
 from datetime import date
 from fastapi import APIRouter, Request, HTTPException
-from .learning import fetch, checked, ask
+from .learning import fetch, ask
+from .provider import notice
+from .exercises import local_question
 from .storage import sql, read, write, dump
 from .quiz_rules import scalar
 from .study_light import record_quiz_day
@@ -60,67 +62,6 @@ def review(request: Request):
         return [dict(json.loads(x["detail"]), id=x["id"], ts=x["ts"]) for x in rows]
 
 
-def local_question(k, kind, level, index, previous=""):
-    quote = k["quote"]
-    name = k["name"]
-    body = re.split("[：:]", quote, maxsplit=1)[-1]
-    opts = []
-    if kind == "计算":
-        m = re.search(r"(.*?)\s*(?:解|答案)[：:]\s*(.+)", quote)
-        if m and not previous:
-            stem, ans = m.groups()
-        elif "幂函数" in quote or "x^n" in quote:
-            n = 2 + (index + level) % 5
-            x = level + 1 + index % 3
-            stem = f"设 f(x)=x^{n}，求 f′({x}) 的值。"
-            ans = str(n * x ** (n - 1))
-        else:
-            return
-    elif kind == "判断":
-        if name == "连续性":
-            stem = "连续一定能推出可导。"
-            ans = "错误"
-        elif name == "反例":
-            stem = "绝对值函数在原点可导。"
-            ans = "错误"
-        else:
-            stem = f"判断下列陈述是否与资料相符：{body}"
-            ans = "正确"
-        opts = ["正确", "错误"]
-    elif kind == "简答":
-        stem = "请用自己的话解释：" + name
-        ans = body
-    else:
-        tokens = re.findall(r"[\u4e00-\u9fff]{2,6}|[A-Za-z]+|\d+", body)
-        if not tokens:
-            return
-        ans = tokens[(index + level - 1) % len(tokens)]
-        stem = "补全原文：" + body.replace(ans, "____", 1)
-        if kind == "单选":
-            opts = list(
-                dict.fromkeys(
-                    [ans]
-                    + [x for x in tokens if x != ans]
-                    + ["充分条件", "平均值", "必要条件", "恒等式"]
-                )
-            )[:4]
-            random.shuffle(opts)
-    if previous and (
-        stem == previous or re.sub(r"\s+", "", stem) == re.sub(r"\s+", "", previous)
-    ):
-        return
-    return dict(
-        stem=stem,
-        kind=kind,
-        answer=ans,
-        options=opts,
-        kp=k["id"],
-        source=k["source"],
-        quote=quote,
-        explanation=quote,
-    )
-
-
 def ai_questions(pts, kinds, level, count, previous, consent):
     prompt = (
         "生成"
@@ -129,7 +70,7 @@ def ai_questions(pts, kinds, level, count, previous, consent):
         + str(level)
         + "/3的"
         + ",".join(kinds)
-        + "题。输出 {questions:[{kp:知识点id,kind:题型,stem:题干,options:字符串数组,answer:字符串,explanation:解析,quote:逐字摘录}]}。单选和判断的答案为选项全文；计算只给单值。不得照抄旧题，改变条件或数值。"
+        + "题。输出 {questions:[{kp:知识点id,kind:题型,stem:题干,options:字符串数组,answer:字符串,explanation:解析,quote:逐字摘录}]}。单选和判断的答案为选项全文；计算只给单值。考查理解、应用和推理，题干条件完整。禁用原文挖空、背句、猜词。单选四个不同且有迷惑性的同类选项，判断仅正确/错误，计算和填空只收单个数字答案，简答列评分点。解析须给推理步骤。按指定知识点出题，变式必须改变条件或数值。"
     )
     selected = []
     size = 0
@@ -163,7 +104,14 @@ def ai_questions(pts, kinds, level, count, previous, consent):
         ):
             continue
         if (
-            q["quote"] not in k["quote"]
+            re.search(r"补全原文|原文填空|根据原文填|_{2,}|填入下列空白", q["stem"])
+            or len(q["stem"]) < 9
+            or len(q["explanation"]) < 8
+            or (
+                q["kind"] in ("填空", "计算")
+                and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", q["answer"])
+            )
+            or q["quote"] not in k["quote"]
             or len(q["quote"]) < 4
             or q["stem"] == previous
             or any(x["stem"] == q["stem"] for x in out)
@@ -173,7 +121,10 @@ def ai_questions(pts, kinds, level, count, previous, consent):
             if (
                 not isinstance(opts, list)
                 or not all(isinstance(x, str) for x in opts)
-                or not 2 <= len(set(opts)) <= 6
+                or any(not x.strip() for x in opts)
+                or len(opts) != len(set(x.strip() for x in opts))
+                or (q["kind"] == "单选" and len(opts) != 4)
+                or (q["kind"] == "判断" and set(opts) != {"正确", "错误"})
                 or q["answer"] not in opts
             ):
                 continue
@@ -236,30 +187,46 @@ def generate(request: Request, p: dict):
     pts = [k for k in d["points"] if not kp or k["id"] == kp]
     if not pts:
         raise HTTPException(422, "暂无可出题的知识点，请先整理资料")
-    engine = "错题重做" if items else "资料规则"
+    msg = ""
+    if old:
+        level = old.get("level", 1)
+        kinds = [old["kind"]]
+        if items:
+            items[0].update(engine="错题重做", feedback=old.get("feedback", {}))
     if not items and p.get("consent") is True:
         items = ai_questions(pts, kinds, level, count, previous, True)
-        if items:
-            engine = "DeepSeek"
-    if previous and not items and old["kind"] == "计算" and "计算" in kinds:
-        for j in range(12):
-            alt = local_question(pts[0], "计算", level, j, previous)
-            if alt:
-                items = [alt]
-                break
-    if not items:
-        for i in range(count * 12):
+        for q in items:
+            q["engine"] = "DeepSeek"
+        if len(items) < count:
+            msg = notice(
+                "部分题目未通过引用、题型或质量检查。"
+                if items
+                else "没有收到通过质量与原文核对的题目。"
+            )
+    offset = random.randrange(28)
+    if len(items) < count:
+        for i in range(max(32, len(pts) * len(kinds)) * count):
             k = pts[i % len(pts)]
             kind = kinds[(i % len(pts) + i // len(pts)) % len(kinds)]
-            q = local_question(k, kind, level, i + bool(previous), previous)
-            if q and not any(x["stem"] == q["stem"] for x in items):
+            q = local_question(
+                k, kind, level, offset + i % len(pts) + i // len(pts), previous
+            )
+            if q and not any(
+                x["stem"].split(" 有同学")[0].removesuffix("（填一个数）")
+                == q["stem"].split(" 有同学")[0].removesuffix("（填一个数）")
+                for x in items
+            ):
+                q["engine"] = "本地题库"
                 items.append(q)
             if len(items) == count:
                 break
     if not items:
-        raise HTTPException(422, "现有依据不足以生成这种题型，请换题型或补充例题")
+        raise HTTPException(
+            422, msg + "当前资料不足以生成这种题型，请改选简答或补充例题。"
+        )
+    engine = " + ".join(dict.fromkeys(q["engine"] for q in items))
     for i, q in enumerate(items):
-        q.update(qid=str(i), retry=p.get("retry"), engine=engine)
+        q.update(qid=str(i), retry=p.get("retry"), level=level)
     pid = secrets.token_hex(12)
     with sql(True) as c:
         c.execute(
@@ -270,8 +237,10 @@ def generate(request: Request, p: dict):
         "id": pid,
         "engine": engine,
         "requested": count,
+        "notice": msg,
         "questions": [
-            {k: x[k] for k in ("qid", "kind", "stem", "options")} for x in items
+            {k: x[k] for k in ("qid", "kind", "stem", "options", "engine")}
+            for x in items
         ],
     }
 
@@ -319,14 +288,16 @@ def submit(request: Request, pid: str, p: dict):
             judge = "本地判分"
             comment = ""
             if kind == "简答":
-                ok = True if a == ref else None
+                ok = None
                 comment = extra.get(q["qid"], "") if isinstance(extra, dict) else ""
+                if not isinstance(comment, str):
+                    comment = ""
                 if comment:
                     judge = "AI 辅助评阅 · 自查"
-            elif kind == "计算" or (kind == "填空" and scalar(ref) != None):
+            elif kind == "计算" or (kind == "填空" and scalar(ref) is not None):
                 ok = (
                     scalar(a) == scalar(ref)
-                    if scalar(ref) != None and scalar(a) != None
+                    if scalar(ref) is not None and scalar(a) is not None
                     else None
                 )
             else:
@@ -338,7 +309,10 @@ def submit(request: Request, pid: str, p: dict):
                 "计算": "计算错误",
                 "简答": "表达不完整",
             }[kind]
-            if kind == "计算" and "公式" in q["quote"]:
+            feedback = q.get("feedback", {})
+            if not ok and a in feedback:
+                tag = feedback[a]
+            elif kind == "计算" and "公式" in q["quote"]:
                 tag = "公式误用"
             item = dict(
                 q,
@@ -373,6 +347,11 @@ def submit(request: Request, pid: str, p: dict):
         write(c, db)
         payload = dict(
             results=result,
+            notice=notice("部分简答未获有效评语，请自行核对。")
+            if short
+            and p.get("consent") is True
+            and any(x["kind"] == "简答" and not x["comment"] for x in result)
+            else "",
             reward=reward,
             valid=len(valid),
             right=sum(x["correct"] for x in valid),

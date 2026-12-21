@@ -41,7 +41,14 @@ function applyTheme(value){
   document.documentElement.dataset.theme=dark?'dark':'light';
   document.querySelector('.wordmark img').src='/assets/assets/luxlearn-logo-'+(dark?'dark':'light')+'.svg';
   var toggle=document.getElementById('theme-toggle');
-  toggle.innerHTML=uiIcon(dark?'sun':'moon');toggle.setAttribute('aria-label',dark?'切换到浅色主题':'切换到深色主题');
+  if(!toggle.querySelector('.solar')){
+    toggle.innerHTML=`<svg class="icon solar" viewBox="0 0 24 24" aria-hidden="true">
+      <defs><mask id="phase"><rect width="24" height="24" fill="white"/><circle class="occlusion" cx="16" cy="8" r="8" fill="black"/></mask></defs>
+      <circle class="disc" cx="12" cy="12" r="8.5" fill="currentColor" mask="url(#phase)"/>
+      <path class="beams" d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2.2 2.2M17.8 17.8 20 20M4 20l2.2-2.2M17.8 6.2 20 4" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"/>
+    </svg>`;
+  }
+  toggle.setAttribute('aria-label',dark?'切换到浅色主题':'切换到深色主题');
 }
 document.addEventListener('click',function(e){
   var button=e.target.closest('button');if(!button)return;

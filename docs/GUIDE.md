@@ -1,5 +1,26 @@
 # 答辩演示与接口
 
+## 本地路径
+
+当前代码目录是 `E:\Project\class\LuxLearn\app`，不是历史 `v0.3` 目录。普通站与隔离演示站不要同时使用同一端口或同一数据库。
+
+## 演示账号
+
+运行 `demo.py` 后使用昵称 `小满同学`、`林间学长`、`星野同学`。口令在 `storage/dev-meter/classroom.txt`，由首次运行生成并被 `.gitignore` 忽略。模拟账号不植入正式库。
+
+## 演示主线
+
+1. 登录 `小满同学`，打开免费导数示例，先生成本地题，再故意答错一题。
+2. 点击原文依据、错因提示、知识光谱节点、重做和变式验证。
+3. 打开“问助手”：不授权先看本地提示；授权后回复在抽屉顶部的问题记录区，不在发送按钮下方猜回复位置。
+4. 用市场学习包走一次模拟购买，再进入买家资料库阅读和练习。
+5. 用深色 Logo、太阳/月牙图标、关闭增强动效和五标签快速切换做 UI 展示。
+
+其余 API、LuxLink、PDF 文字层限制和部署流程见 [DEPLOY.md](DEPLOY.md)、[TEST.md](TEST.md)。
+
+## 导入、发布与错题演示
+
+
 1. 两个不同的浏览器配置文件分别注册 A、B，不能只开同一浏览器的两个标签。A 在「资料库」上传带文字层的高数 PDF（≤10 MB，≤300 页），或粘贴下方五行。PDF 会在服务器提取文字并保存，检查公式与分页。扫描件、旋转页及加密文档需要先处理。
 2. 点整理，选起止段落，检查范围。确认愿意发送的文字再勾选 DeepSeek；不勾选则本地摘录。核对标题、课程、引用、章节、例题和上级关系，再保存新版本。点知识点查看原文。在手机上用原文、整理稿、知识点页签。
 3. 点发布学习包。检查全部原文、整理稿、补充、例题、知识点与引用，不要把个人信息写进交付内容。确认分享权限，填公开简介和售价。发布时锁定版本；成交时从该版本给买家生成独立副本，不转移卖家进度。B 从市场打开并模拟购买，回到资料库阅读、练习。互换由对方确认。旧市场商品有可靠素材时转为只读学习资料。
@@ -28,7 +49,7 @@
 仅适用于本机后端。勾选资料签发凭据，一次只显示一个，24 小时失效，新授权使旧凭据失效，可随时撤销。将以下配置中的路径替换为本机绝对路径，在可信 MCP 客户端的私有环境设置 `LUX_LINK_TOKEN`，不要提交凭据。外部客户端将能读取所选原文和作答，请只选允许分享的资料。
 
 ```json
-{"mcpServers":{"LuxLink":{"command":"E:/Project/class/LuxLearn/v0.3/.venv/Scripts/python.exe","args":["E:/Project/class/LuxLearn/v0.3/luxlink.py"],"env":{"LUX_PORT":"3000"}}}}
+{"mcpServers":{"LuxLink":{"command":"E:/Project/class/LuxLearn/app/.venv/Scripts/python.exe","args":["E:/Project/class/LuxLearn/app/luxlink.py"],"env":{"LUX_PORT":"32787"}}}}
 ```
 
 `search_notes` 用 query 查标题；`get_note`、`get_knowledge_points`、`get_wrong_questions`、`get_learning_progress`、`get_weak_points` 传 id；`get_source_excerpt` 另传 source；`get_daily_tasks` 不传参数。客户端经本地 HTTP 接口查询，不读取数据库，不接收模型 Key。已被客户端读出的历史内容无法通过撤销收回。

@@ -93,7 +93,7 @@ function shopBuy(gid){
     {t:'确认兑换',c:'primary',fn:function(){
       closeDialog();
       api('/api/shop/redeem',{method:'POST',body:JSON.stringify({uid:getUid(),goodsId:gid,coinUse:sp.coins,requestId:requestId})})
-      .then(function(r){toast(' 兑换成功：'+g.nm+'（铜板'+r.coinUsed+' + ¥'+r.balPaid+'）');meCache=null;refreshMeThen(function(){renderShop();renderOrders();showPage('page-shop');});})
+      .then(function(r){toast(' 兑换成功：'+g.nm+'（铜板'+r.coinUsed+' + ¥'+r.balPaid+'）');meCache=null;refreshMeThen(function(){renderShop();renderOrders();showPage('page-shop');walletArrival();});})
       .catch(function(e){toast(e.message);});
     }}
   ]);
@@ -132,4 +132,24 @@ function receiveGoods(oid){
       .catch(function(e){toast(e.message);});
     }}
   ]);
+}
+
+function walletArrival(){
+  const arrive=()=>{
+    const wallet=document.getElementById('shop-points');
+    if(document.documentElement.dataset.juice!=='on'||!wallet?.getClientRects().length)return;
+    const r=wallet.getBoundingClientRect();
+    if(r.top<0||r.top>innerHeight)return;
+    for(let n=-1;n<=1;n++){
+      const coin=document.createElement('span');coin.className='lx-coin';coin.setAttribute('aria-hidden','true');
+      coin.style.left=r.left+r.width/2-9+'px';coin.style.top=r.top+'px';document.body.append(coin);
+      const flight=coin.animate([
+        {transform:`translate(${30+n*34}px,100px) scale(.4)`,opacity:0},
+        {transform:`translate(${n*45}px,46px) rotateY(210deg)`,opacity:1,offset:.42},
+        {transform:'translate(0,0) rotateY(360deg) scale(.55)',opacity:0}
+      ],{duration:520,delay:65*(n+1),easing:'cubic-bezier(.24,.68,.42,1)',fill:'both'});
+      flight.onfinish=flight.oncancel=()=>coin.remove();
+    }
+  };
+  if(visualChange)visualChange.transition.finished.then(arrive,()=>{});else requestAnimationFrame(arrive);
 }

@@ -1,12 +1,13 @@
 """Versioned, owner-scoped reading and publishing. PDFium is serialized per process."""
 
 from contextlib import closing
-import re, json, secrets, threading, time, html
+import re, json, secrets, threading
 from fastapi import APIRouter, Request, HTTPException, UploadFile, Response
 from fastapi.responses import FileResponse
 from .storage import sql, store_doc, load_db, dump, SHARE
 from .config import STORAGE_DIR
-from .provider import ask, status
+from .provider import ask, status, notice
+from .exercises import HINTS, topic
 from .quiz_rules import study_lines
 
 router = APIRouter()
@@ -132,7 +133,24 @@ def fetch(uid, mid, v=0):
         d = document(
             "高数 · 导数与连续性", SAMPLE, {"subject": "高等数学", "chapter": "第二章"}
         )
-        d.update(id="demo", readonly=True)
+        d.update(
+            id="demo",
+            readonly=True,
+            summary="""## 先看斜率，再套公式
+从 a 到 a+h 的平均变化率是 $\\frac{f(a+h)-f(a)}{h}$。让 h 从两侧靠近 0，若得到相同的有限极限，就是瞬时变化率。
+
+### 两个容易混淆的地方
+- 连续只保证图像在该点接上。$|x|$ 在零点两边斜率不同，所以没有导数。
+- 乘积求导保留两个贡献：$(uv)'=u'v+uv'$。不能写成两个导数直接相乘。
+
+### 复习顺序
+先用定义推一次平方函数，再做乘积题。最后试着画出一个连续却不可导的函数。""",
+            practice="""**求 $f(x)=x^2(x+1)$ 在 2 处的切线。**
+
+先求导：$f'(x)=2x(x+1)+x^2$。斜率为 16，切点是 (2,12)，因此切线为 $y=16x-20$。把 x=2 代回检查，确实经过切点。""",
+        )
+        for k, parent in zip(d["points"], ["", "ks1", "ks1", "ks3", "ks2"]):
+            k["parent"] = parent
         return d
     if not isinstance(mid, str):
         raise HTTPException(422, "资料编号不正确")
@@ -400,6 +418,45 @@ def archive(request: Request, mid: str):
     return {"ok": True}
 
 
+def merge_section(d, sources, changes):
+    """A range edit may not destroy unrelated concepts or their attempt links."""
+    ids = {s["id"] for s in sources}
+    outside = [k for k in d["points"] if k["source"] not in ids]
+    reserved = {k["id"] for k in outside}
+    mapping = {}
+    for point in changes["points"]:
+        prior = next(
+            (
+                k
+                for k in d["points"]
+                if k["source"] == point["source"] and k["name"] == point["name"]
+            ),
+            None,
+        )
+        target = prior["id"] if prior else "k" + point["source"]
+        serial = 1
+        while target in reserved:
+            serial += 1
+            target = "k" + point["source"] + "_" + str(serial)
+        reserved.add(target)
+        mapping[point["id"]] = target
+    for point in changes["points"]:
+        point.update(id=mapping[point["id"]], parent=mapping.get(point["parent"], ""))
+    if len(ids) != len(d["sources"]):
+        points = outside + changes["points"]
+        if len(points) > 150:
+            raise HTTPException(422, "合并后超过 150 个知识点，请分章建资料。")
+        order = {s["id"]: i for i, s in enumerate(d["sources"])}
+        changes["points"] = checked(sorted(points, key=lambda k: order[k["source"]]), d)
+        for field in ("summary", "practice", "supplement"):
+            if d.get(field) and changes.get(field):
+                changes[field] = d[field] + "\n\n" + changes[field]
+        for field in ("title", "subject", "chapter", "grade", "tags", "description"):
+            if d.get(field):
+                changes.pop(field, None)
+    return changes
+
+
 @router.post("/api/v1/materials/{mid}/organize")
 def organize(request: Request, mid: str, p: dict):
     d = fetch(request.state.uid, mid)
@@ -439,7 +496,9 @@ def organize(request: Request, mid: str, p: dict):
             )
             if obj.get(k)
         }
-        return dict(ans, points=pts, engine="DeepSeek · 核对后保存")
+        return merge_section(
+            d, sources, dict(ans, points=pts, engine="DeepSeek · 核对后保存")
+        )
     pts = [
         dict(
             id="k" + s["id"],
@@ -450,13 +509,19 @@ def organize(request: Request, mid: str, p: dict):
         )
         for s in sources[:80]
     ]
-    return {
-        "engine": "本地摘录 · 未使用有效 AI 结果",
-        "points": pts,
-        "summary": "## 原文摘录\n" + "\n".join("- " + x["quote"] for x in pts),
-        "subject": d["subject"]
-        or ("高等数学" if re.search("导数|极限|微分", text) else "未分类"),
-    }
+    if len(sources) > 80:
+        raise HTTPException(422, notice() + "本地整理每次最多 80 段，请缩小范围。")
+    return merge_section(
+        d,
+        sources,
+        {
+            "engine": "本地摘录 · " + notice(),
+            "points": pts,
+            "summary": "## 原文摘录\n" + "\n".join("- " + x["quote"] for x in pts),
+            "subject": d["subject"]
+            or ("高等数学" if re.search("导数|极限|微分", text) else "未分类"),
+        },
+    )
 
 
 @router.post("/api/v1/render")
@@ -515,7 +580,9 @@ def ai_state():
 def assistant(request: Request, p: dict):
     uid = request.state.uid
     action = request.url.path.split("/")[-1]
-    question = str(p.get("question", ""))[:2000]
+    question = str(p.get("question", ""))
+    if len(question) > 2000:
+        raise HTTPException(422, "问题和选区合计最多 2000 字")
     text = str(p.get("content") or p.get("text") or "")
     if "messages" in p:
         text = dump(p["messages"][-5:])
@@ -526,6 +593,8 @@ def assistant(request: Request, p: dict):
         sources = d["sources"]
         if p.get("source"):
             sources = [x for x in sources if x["id"] == p["source"]]
+        if not sources:
+            raise HTTPException(422, "引用已变化，请重新选择一段原文")
         text = "\n".join(x["id"] + " " + x["text"] for x in sources)
     if len(text) > 20000:
         raise HTTPException(422, "请选择更短的原文段落")
@@ -537,7 +606,12 @@ def assistant(request: Request, p: dict):
     }
     purpose = prompts.get(
         action,
-        "根据资料回答。资料不足时说明，不编造引用。若用户要求提示，先给线索和追问，不给答案。",
+        (
+            "根据资料回答，source 只填段落编号如 s1，quote 逐字摘录至少四个字。"
+            if mid
+            else "直接解答学习问题，source 和 quote 留空。"
+        )
+        + "若用户要求提示，先给线索和追问，不给答案。",
     )
     obj = ask(
         purpose + " 输出 {reply:中文回答,source:依据编号,quote:原文逐字摘录}。",
@@ -551,11 +625,13 @@ def assistant(request: Request, p: dict):
         (
             s
             for s in sources
-            if quote and quote in s["text"] and s["id"] == obj.get("source")
+            if len(quote.strip()) >= 4
+            and quote in s["text"]
+            and s["id"] == obj.get("source")
         ),
         None,
     )
-    if obj.get("reply") and (not mid or ref):
+    if isinstance(obj.get("reply"), str) and obj["reply"].strip() and (not mid or ref):
         return dict(
             reply=str(obj["reply"]),
             engine="DeepSeek",
@@ -566,17 +642,26 @@ def assistant(request: Request, p: dict):
         )
     if action == "chat_ds":
         raise HTTPException(503, "本次按本地规则检查")
+    reason = notice(
+        "模型返回的引用与所选段落不符，未采用。"
+        if mid and obj.get("reply")
+        else "模型没有返回有效回答。"
+    )
     if sources:
         s = next((x for x in sources if x["text"][:3] in question), sources[0])
         return dict(
-            reply="先找出这句话的条件和结论，再想想逆命题是否成立。",
+            reply=HINTS.get(
+                topic(s["text"]), "先说清这段话的适用条件，再用一个反例检验结论。"
+            ),
             engine="本地提示",
+            notice=reason,
             quote=s["text"],
             source=s["id"],
         )
     return dict(
         reply=text
         if action == "polish"
-        else "本次未获得可靠回答。可以选择一段原文，或打开知识光谱进行练习。",
+        else HINTS.get(topic(question), "可以选择一段原文，或打开知识光谱进行练习。"),
         engine="本地备用",
+        notice=reason,
     )
