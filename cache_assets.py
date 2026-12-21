@@ -12,7 +12,9 @@ def rewrite(match):
     target = root / name
     if not target.is_file():
         raise ValueError(name)
-    return "/assets/" + name + "?v=" + sha256(target.read_bytes()).hexdigest()[:10]
+    # Hash the LF representation stored by Git and shipped to Linux.
+    content = target.read_bytes().replace(b"\r\n", b"\n")
+    return "/assets/" + name + "?v=" + sha256(content).hexdigest()[:10]
 
 
 for p in [*root.glob("js/*.js"), root / "index.html"]:
