@@ -1,6 +1,8 @@
 # 知光 LuxLearn v0.5.2「折光」
 
-`feature/v0.5` 为团队验收分支，尚未合并到 `main`。本次整合资料库、学习包交易、知识光谱与 DeepSeek 简答批改。**旧版 JSON 不会自动导入，请先看[服务器升级步骤](docs/UPDATE-v0.5.2.md)，不要直接覆盖线上目录。**
+`v0.5.2` 已合并至 `main`。[正式版与服务器部署包](https://github.com/xpoint-0731/LuxLearn/releases/tag/v0.5.2) · [更新日志](CHANGELOG.md)
+
+本次整合资料库、学习包交易、知识光谱与 DeepSeek 简答批改。**旧版 JSON 不会自动导入，请先看[服务器升级步骤](docs/UPDATE-v0.5.2.md)，不要直接覆盖线上目录。**
 
 ## 这次改了什么
 
