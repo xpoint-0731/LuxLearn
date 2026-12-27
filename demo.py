@@ -214,30 +214,36 @@ def seed(password):
         return True
 
 
+def load_personal_key():
+    values = re.findall(
+        r"sk-[a-zA-Z0-9_-]{20,}", (ROOT.parent / "API.txt").read_text("utf-8-sig")
+    )
+    if len(values) != 1:
+        raise SystemExit("请在项目上级的 API.txt 中配置一条 DeepSeek Key。")
+    os.environ["DEEPSEEK_KEY"] = values[0]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ai", action="store_true")
     parser.add_argument("--no-open", action="store_true")
-    parser.add_argument("--showcase", action="store_true", help="独立的 0.6.1 离线课堂实例")
+    parser.add_argument("--showcase", action="store_true", help="独立的离线课堂实例")
     args = parser.parse_args()
     if args.showcase and args.ai:
         parser.error("课堂实例仅支持离线模式")
-    port = 32789 if args.showcase else 32787
+    port = 32789 if args.showcase else (32790 if args.ai else 32787)
     location = ROOT / "storage" / ("showcase-061" if args.showcase else "dev-meter")
     os.environ["LUX_ICP"] = ""
     os.environ.update(
         LUX_STORAGE_DIR=str(location),
         LUX_UPLOAD_DIR=str(location / "uploads"),
         LUX_HTTPS="0",
+        LUX_REVIEW_AI="1" if args.ai else "0", LUX_REVIEW_IMAGES="1" if args.ai else "0",
+        LUX_SESSION_COOKIE=f"lux_demo_{port}",
         DEEPSEEK_KEY="",
     )
     if args.ai:
-        values = re.findall(
-            r"sk-[a-zA-Z0-9_-]{20,}", (ROOT.parent / "API.txt").read_text("utf-8-sig")
-        )
-        if len(values) != 1:
-            raise SystemExit("请在项目上级的 API.txt 中配置一条 DeepSeek Key。")
-        os.environ["DEEPSEEK_KEY"] = values[0]
+        load_personal_key()
     from main import app, PreviewServer, uvicorn
 
     # Only this local classroom instance has these credentials.

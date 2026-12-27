@@ -114,6 +114,26 @@ def valid_code(stem):
     return True
 
 
+def coherent_exercise(reply):
+    """Check complete Python exercises only. Never execute model output."""
+    if not re.search(r"```(?:python|py)\s", reply, re.I):
+        return True
+    blocks = FENCE.findall(reply)
+    if not blocks or len(reply) > 8000 or reply.count("```") % 2:
+        return False
+    try:
+        trees = [ast.parse(block) for block in blocks]
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    prose = FENCE.sub("", reply).replace("`", "")
+    if len(trees) == 1 and not re.search(r"(?:如果|假设|若|添加|加上|没有).{0,12}外层", prose):
+        loops = [n for n in ast.walk(trees[0]) if isinstance(n, (ast.For, ast.While))]
+        if re.search(r"(?:内外层|外层).{0,12}else", prose, re.I) and len(loops) == 2:
+            if loops[1] in ast.walk(loops[0]) and not loops[0].orelse:
+                return False
+    return all(tree.body for tree in trees)
+
+
 def fingerprint(stem):
     code = FENCE.findall(stem)
     return re.sub(

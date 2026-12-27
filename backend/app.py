@@ -44,107 +44,6 @@ CAMPUS_AI_SYS = (
 PLAN_DAYS = 7    # 学习计划周期（天）
 PLAN_GOAL = 3    # 完成计划所需的通过打卡次数
 
-# ---------- 真实账号体系：手机号 + 短信验证码 ----------
-# 备案已通过，可接真账号。短信用腾讯云（服务器同云，内网最快）。
-# 在服务器 systemd 环境变量里配上这 5 项即发真短信；不配则走开发模式（验证码进日志，便于联调）。
-SMS_SECRET_ID = os.environ.get("SMS_SECRET_ID", "")      # 腾讯云 API SecretId
-SMS_SECRET_KEY = os.environ.get("SMS_SECRET_KEY", "")    # 腾讯云 API SecretKey
-SMS_SDK_APP_ID = os.environ.get("SMS_SDK_APP_ID", "")    # 短信应用 ID（SDKAppID）
-SMS_SIGN = os.environ.get("SMS_SIGN", "")                # 短信签名，需与签名内容一致，如「校园笔记集市」
-SMS_TEMPLATE_ID = os.environ.get("SMS_TEMPLATE_ID", "")  # 验证码短信模板 ID，模板含 {1}验证码 {2}有效分钟
-SMS_REGION = os.environ.get("SMS_REGION", "ap-guangzhou")
-
-def _sms_configured():
-    return all([SMS_SECRET_ID, SMS_SECRET_KEY, SMS_SDK_APP_ID, SMS_SIGN, SMS_TEMPLATE_ID])
-
-def _tc3_headers(secret_id, secret_key, service, host, action, version, region, payload):
-    """腾讯云 API v3（TC3-HMAC-SHA256）签名，零依赖实现。"""
-    import hashlib, hmac
-    from datetime import datetime, timezone
-    algorithm = "TC3-HMAC-SHA256"
-    timestamp = int(time.time())
-    date = datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d")
-    ct = "application/json; charset=utf-8"
-    signed_headers = "content-type;host"
-    hashed_payload = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    canonical_request = ("POST\n/\n\ncontent-type:%s\nhost:%s\n%s\n%s"
-                         % (ct, host, signed_headers, hashed_payload))
-    credential_scope = "%s/%s/tc3_request" % (date, service)
-    string_to_sign = ("%s\n%s\n%s\n%s"
-                      % (algorithm, timestamp, credential_scope,
-                         hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()))
-    def _hmac(key, msg):
-        return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
-    secret_date = _hmac(("TC3" + secret_key).encode("utf-8"), date)
-    secret_service = _hmac(secret_date, service)
-    secret_signing = _hmac(secret_service, "tc3_request")
-    signature = hmac.new(secret_signing, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
-    authorization = ("%s Credential=%s/%s, SignedHeaders=%s, Signature=%s"
-                     % (algorithm, secret_id, credential_scope, signed_headers, signature))
-    return {"Authorization": authorization, "Content-Type": ct,
-            "X-TC-Action": action, "X-TC-Timestamp": str(timestamp),
-            "X-TC-Version": version, "X-TC-Region": region}
-
-def _send_sms(phone, code):
-    """发送登录验证码。返回 (ok, info)。未配置短信参数 → 开发模式：只打日志不发短信。"""
-    if not _sms_configured():
-        masked = phone[:3] + "****" + phone[-4:]
-        print("[SMS-DEV] %s 的登录验证码是 %s（未配置短信参数，仅开发模式，配置后走真实短信）" % (masked, code), flush=True)
-        return True, "dev"
-    try:
-        payload = json.dumps({
-            "SmsSdkAppId": SMS_SDK_APP_ID, "SignName": SMS_SIGN,
-            "TemplateId": SMS_TEMPLATE_ID,
-            "TemplateParamSet": [code, "5"], "PhoneNumberSet": ["+86" + phone]})
-        headers = _tc3_headers(SMS_SECRET_ID, SMS_SECRET_KEY, "sms",
-                               "sms.tencentcloudapi.com", "SendSms", "2021-01-11",
-                               SMS_REGION, payload)
-        req = urllib.request.Request("https://sms.tencentcloudapi.com",
-                                     data=payload.encode("utf-8"), headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=10) as r:
-            d = json.loads(r.read().decode("utf-8"))
-        err = d.get("Response", {}).get("Error")
-        if err:
-            print("短信发送失败:", err, flush=True)
-            return False, err.get("Message", "短信服务返回错误")
-        return True, "sent"
-    except Exception as e:
-        print("短信发送异常:", e, flush=True)
-        return False, str(e)
-
-
-def _load_sms_conf():
-    """优先读环境变量；缺失项从 BASE_DIR/sms.conf 读（KEY=VALUE 每行一项）。
-    这样配短信不用改 systemd、不用编辑器，写个文件重启即可。"""
-    global SMS_SECRET_ID, SMS_SECRET_KEY, SMS_SDK_APP_ID, SMS_SIGN, SMS_TEMPLATE_ID
-    conf = os.path.join(BASE_DIR, "sms.conf")
-    vals = {}
-    try:
-        with open(conf, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                vals[k.strip()] = v.strip().strip('"').strip("'")
-    except Exception:
-        return
-    SMS_SECRET_ID = SMS_SECRET_ID or vals.get("SMS_SECRET_ID", "")
-    SMS_SECRET_KEY = SMS_SECRET_KEY or vals.get("SMS_SECRET_KEY", "")
-    SMS_SDK_APP_ID = SMS_SDK_APP_ID or vals.get("SMS_SDK_APP_ID", "")
-    SMS_SIGN = SMS_SIGN or vals.get("SMS_SIGN", "")
-    SMS_TEMPLATE_ID = SMS_TEMPLATE_ID or vals.get("SMS_TEMPLATE_ID", "")
-    try:
-        os.chmod(conf, 0o600)
-    except Exception:
-        pass
-    if _sms_configured():
-        print("[SMS] 已加载短信配置（sms.conf），真实短信模式已启用", flush=True)
-    else:
-        print("[SMS] sms.conf 存在但配置不完整，仍是开发模式", flush=True)
-
-
-_load_sms_conf()
 OWNER_UID = os.getenv("LUX_ADMIN_UID", "").strip() or None  # 平台管理员身份（可在「我的」进入管理后台）
 
 # 内容安全：敏感词过滤（覆盖黄赌毒、诈骗、灰产、代写等高风险词）
@@ -221,11 +120,12 @@ async def lifespan(app):
     storage.init()
     yield
 
-app = FastAPI(title="知光 LuxLearn",version="0.6.1",dependencies=[Depends(identity.identify)],lifespan=lifespan)
+app = FastAPI(title="知光 LuxLearn",version="0.6.2",dependencies=[Depends(identity.identify)],lifespan=lifespan)
 app.post('/api/auth/logout')(identity.signout)
 
 @app.get('/api/v1/session')
-def current(request:Request):
+def current(request:Request, response:Response):
+    response.headers["Cache-Control"] = "private, no-store"
     uid=request.state.uid
     return {'uid':uid,'nickName':load_db()['users'].get(uid,{}).get('nickName','') if uid else ''}
 
@@ -379,6 +279,10 @@ def create_note(payload: dict = Body(...)):
     note['medium']='paper' if payload.get('medium')=='paper' else 'digital'
     if note['medium']=='paper' and (note_type!='sell' or material or note.get('package')):
         raise HTTPException(422,'纸质单件仅支持出售，请取消学习包并清空练习素材')
+    if note['images']:
+        with storage.sql() as c:
+            if any(not c.execute('select 1 from upload_owners where name=? and uid=?',(name,uid)).fetchone() for name in note['images']):
+                raise HTTPException(422,'请使用自己本次上传的图片')
     # Do not hold a write lock during a paid request, or save a stale marketplace snapshot afterwards.
     report=screen(note,payload.get('reviewConsent') is True)
     pack=db.get('packages',{}).get(note['id'])
@@ -432,7 +336,7 @@ def _group_view(g, uid="", names=None):
 def list_groups(uid: str = ""):
     db = load_db()
     names = {u: v.get("nickName", "同学") for u, v in db["users"].items()}
-    arr = [_group_view(g, uid, names) for g in db.get("groups", [])]
+    arr = [_group_view(g, uid, names) for g in db.get("groups", []) if listed(g)]
     arr.sort(key=lambda g: (-g["memberCount"], -g["board"][0]["days"] if g["board"] else 0))
     return {"groups": arr}
 
@@ -445,7 +349,7 @@ def group_join(gid: str, payload: dict = Body(...)):
         return JSONResponse({"error": "missing uid"}, status_code=400)
     get_user(db, uid, payload.get("nickName", ""))
     for g in db.get("groups", []):
-        if g["id"] == gid:
+        if g["id"] == gid and listed(g):
             if uid not in g.setdefault("members", []):
                 g["members"].append(uid)
                 save_db(db)
@@ -458,7 +362,7 @@ def group_leave(gid: str, payload: dict = Body(...)):
     db = load_db()
     uid = payload.get("uid", "")
     for g in db.get("groups", []):
-        if g["id"] == gid:
+        if g["id"] == gid and listed(g):
             if uid in g.get("members", []):
                 g["members"].remove(uid)
                 save_db(db)
@@ -475,7 +379,7 @@ def group_checkin(gid: str, payload: dict = Body(...)):
         return JSONResponse({"error": "missing uid"}, status_code=400)
     user = get_user(db, uid, payload.get("nickName", ""))
     for g in db.get("groups", []):
-        if g["id"] == gid:
+        if g["id"] == gid and listed(g):
             if uid not in g.get("members", []):
                 return JSONResponse({"error": "先加入小组才能打卡"}, status_code=400)
             days = g.setdefault("checkins", {}).setdefault(uid, [])
@@ -495,7 +399,7 @@ def group_notes(gid: str):
     """组内共享笔记：小组成员发布的笔记。"""
     db = load_db()
     g = next((x for x in db.get("groups", []) if x["id"] == gid), None)
-    if not g:
+    if not g or not listed(g):
         return JSONResponse({"error": "小组不存在"}, status_code=404)
     members = set(g.get("members", []))
     return {"notes": [n for n in db["notes"] if listed(n) and n.get("authorUid") in members]}
@@ -503,22 +407,27 @@ def group_notes(gid: str):
 
 @app.post("/api/groups")
 def create_group(payload: dict = Body(...)):
-    db = load_db()
     uid = payload.get("uid", "")
     name = (payload.get("name") or "").strip()
     if not uid or not name:
         return JSONResponse({"error": "缺少 uid 或小组名"}, status_code=400)
-    user = get_user(db, uid, payload.get("nickName", ""))
-    bad = _safe(name)
+    bad = _safe(name) or _safe(str(payload.get("desc") or "")) or _safe(str(payload.get("subject") or ""))
     if bad:
         return JSONResponse({"error": bad}, status_code=400)
     g = {"id": "grp_" + _uid(), "name": name[:20],
          "subject": payload.get("subject") or "其他",
          "desc": (payload.get("desc") or "").strip()[:80],
          "members": [uid], "checkins": {}, "createdBy": uid, "createTime": _today()}
-    db.setdefault("groups", []).insert(0, g)
-    user["points"] = user.get("points", 0) + 10  # 建组奖励
-    save_db(db)
+    report = screen(g, payload.get("reviewConsent") is True, "group")
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        user = get_user(db, uid, payload.get("nickName", ""))
+        db.setdefault("groups", []).insert(0, g)
+        if report:
+            db["reports"].append(report)
+        else:
+            user["points"] = user.get("points", 0) + 10
+        storage.write(c, db)
     return {"ok": True, "group": g}
 
 
@@ -898,35 +807,41 @@ def checkin_plan(pid: str, payload: dict = Body(...)):
 
 # ---------- 图片上传 ----------
 @app.post("/api/upload")
-async def upload_image(f: UploadFile = File(...)):
+async def upload_image(request: Request, f: UploadFile = File(...)):
     ext = os.path.splitext(f.filename or "")[1].lower()
     if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
         return JSONResponse({"error": "仅支持 jpg/png/webp 图片"}, status_code=400)
-    data = await f.read()
+    data = await f.read(5 * 1024 * 1024 + 1)
     if len(data) > 5 * 1024 * 1024:
         return JSONResponse({"error": "图片不能超过 5MB"}, status_code=400)
     name = uuid.uuid4().hex[:16] + ext
     with open(os.path.join(UPLOAD_DIR, name), "wb") as fp:
         fp.write(data)
+    with storage.sql(True) as c:
+        c.execute("insert into upload_owners values(?,?)", (name,request.state.uid))
     return {"ok": True, "name": name}
 
 
 @app.get("/up/{name}")
-def serve_upload(name: str):
-    if "/" in name or ".." in name:
+def serve_upload(name: str, request: Request):
+    if not _re.fullmatch(r"[a-zA-Z0-9_-]+\.(?:jpg|jpeg|webp|png|gif)",name,_re.I):
         return JSONResponse({"error": "bad name"}, status_code=400)
     path = os.path.join(UPLOAD_DIR, name)
     if not os.path.exists(path):
         return JSONResponse({"error": "not found"}, status_code=404)
-    return FileResponse(path)
+    uid = request.state.uid
+    if not (OWNER_UID and uid == OWNER_UID) and not any(g.get('img') == '/up/'+name for g in _SHOP_GOODS.values()):
+        with storage.sql() as c:
+            own = uid and c.execute("select 1 from upload_owners where name=? and uid=?",(name,uid)).fetchone()
+            if not own and not any(name in n.get('images',[]) and (listed(n) or (uid and n.get('authorUid')==uid)) for n in storage.read(c)['notes']):
+                raise HTTPException(404,'图片暂不可见')
+    return FileResponse(path,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 
 # ---------- 同学列表（注册用户互相可见） ----------
 @app.get("/api/users")
 def list_users(uid: str = ""):
     db = load_db()
-    if uid:
-        get_user(db, uid)  # 确保访问者也被登记
     counts = {}
     for n in db["notes"]:
         a = n.get("authorUid", "")
@@ -934,7 +849,6 @@ def list_users(uid: str = ""):
     out = [{"uid": u, "nickName": d["nickName"], "notes": counts.get(u, 0)}
            for u, d in db["users"].items()]
     out.sort(key=lambda x: -x["notes"])
-    save_db(db)
     return {"users": out, "total": len(out)}
 
 
@@ -980,6 +894,7 @@ def msg_inbox(uid: str):
 
     convos = {}
     for m in db["msgs"]:
+        if not listed(m):continue
         if m["fromUid"] == uid or m["toUid"] == uid:
             peer = m["toUid"] if m["fromUid"] == uid else m["fromUid"]
             stored = m["toNick"] if m["fromUid"] == uid else m["fromNick"]
@@ -1006,6 +921,7 @@ def msg_convo(uid: str, peer: str):
     msgs = []
     changed = False
     for m in db["msgs"]:
+        if not listed(m):continue
         if ((m["fromUid"] == uid and m["toUid"] == peer)
                 or (m["fromUid"] == peer and m["toUid"] == uid)):
             if m["toUid"] == uid and not m.get("read"):
@@ -1033,7 +949,9 @@ def report(payload: dict = Body(...)):
     reason = (payload.get("reason") or "").strip()
     if not uid or not tid or not reason:
         return JSONResponse({"error": "请填写举报理由"}, status_code=400)
-    if rtype not in ('note','user'):raise HTTPException(422,'请选择笔记或用户举报')
+    if rtype not in ('note','user','message'):raise HTTPException(422,'请选择举报对象')
+    if rtype == 'message' and not any(m['id']==tid and m['toUid']==uid and listed(m) for m in db['msgs']):
+        raise HTTPException(404,'消息不存在')
     db.setdefault("reports", [])
     db["reports"].append({
         "id": _uid(), "by": uid, "type": rtype, "target": tid,
@@ -1081,9 +999,26 @@ def list_reports(uid: str = ""):
                 row=c.execute('select detail from attempts where owner=? and id=?',(r['by'],r['target'])).fetchone()
                 if row:
                     x=json.loads(row[0]);r['item']={k:x[k] for k in ('stem','options','answer','explanation')}
-    return {"reports": db.get("reports", []), "owner": OWNER_UID,
-        "audit":db.get('audit',[])[-80:],
-        "listings":[{k:n[k] for k in ('id','title','content','images','reviewState') if k in n} for n in db['notes'] if n.get('reviewState') in ('hidden','pending') or any(r['type']=='note' and r['target']==n['id'] and not r['handled'] for r in db['reports'])]}
+    reported = {r['target'] for r in db['reports'] if r['type']=='message'}
+    listings = []
+    for kind, items in [('note',db['notes']),('group',db['groups']),('message',db['msgs'])]:
+        for n in items:
+            if kind=='message' and n['id'] not in reported:continue
+            listings.append(dict(kind=kind,id=n['id'],title=n.get('title') or n.get('name') or '被举报的私信',
+                content=n.get('content') or n.get('desc') or n.get('text',''),images=n.get('images',[]),
+                reviewState=n.get('reviewState','live'),sold=kind=='note' and n.get('medium')=='paper' and bool(n.get('sold'))))
+    return {"reports": db["reports"], "owner": OWNER_UID, "audit":db.get('audit',[])[-80:], "listings":listings}
+
+
+@app.post('/api/v1/moderation/{kind}/{target}')
+def moderate_content(request:Request,kind:str,target:str,p:dict):
+    if not OWNER_UID or request.state.uid!=OWNER_UID:raise HTTPException(403,'无权限')
+    if not isinstance(p.get('reason'),str):raise HTTPException(422,'请填写处置理由')
+    with storage.sql(True) as c:
+        db=storage.read(c)
+        moderate(db,request.state.uid,target,p.get('state'),p['reason'],kind)
+        storage.write(c,db)
+    return {'ok':True}
 
 
 @app.post('/api/v1/reports/{rid}/resolve')
@@ -2463,89 +2398,10 @@ def _ai_grade_saq(q, ua):
     return _ai_grade_detail(q, ua)["correct"] is True
 
 
-# ---------- 真实账号：手机号 + 短信验证码登录 ----------
-@app.post("/api/auth/code")
-def auth_code(payload: dict = Body(...)):
-    """发送登录验证码。真手机号即账号；未配置短信参数时为开发模式（验证码只进服务器日志）。"""
-    db = load_db()
-    db.setdefault("sms_codes", {})
-    phone = _re.sub(r"\D", "", payload.get("phone", ""))
-    if not _re.fullmatch(r"1[3-9]\d{9}", phone):
-        return JSONResponse({"error": "手机号格式不对，请输 11 位手机号"}, status_code=400)
-    now = time.time()
-    rec = db["sms_codes"].get(phone) or {}
-    if rec.get("exp", 0) > now and now - rec.get("last", 0) < 60:
-        return JSONResponse({"error": "发送太频繁，60 秒后再试"}, status_code=429)
-    code = "%06d" % random.randint(0, 999999)
-    ok, info = _send_sms(phone, code)
-    if not ok:
-        return JSONResponse({"error": "短信发送失败：%s" % info}, status_code=502)
-    db["sms_codes"][phone] = {"code": code, "exp": now + 300, "tries": 0, "last": now}
-    save_db(db)
-    return {"ok": True, "dev": info == "dev"}
-
-
-@app.post("/api/auth/login")
-def auth_login(response: Response, payload: dict = Body(...)):
-    """验证码登录：手机号未注册过则自动创建账号（真账号体系）。"""
-    db = load_db()
-    phone = _re.sub(r"\D", "", payload.get("phone", ""))
-    code = (payload.get("code") or "").strip()
-    rec = db.get("sms_codes", {}).get(phone)
-    if not rec or not code:
-        return JSONResponse({"error": "请先获取验证码"}, status_code=400)
-    if time.time() > rec.get("exp", 0):
-        return JSONResponse({"error": "验证码已过期，请重新获取"}, status_code=400)
-    if rec.get("tries", 0) >= 5:
-        return JSONResponse({"error": "尝试次数过多，请重新获取验证码"}, status_code=400)
-    if code != rec.get("code"):
-        rec["tries"] = rec.get("tries", 0) + 1
-        save_db(db)
-        return JSONResponse({"error": "验证码不对"}, status_code=400)
-    db["sms_codes"].pop(phone, None)
-    db.setdefault("phones", {})
-    uid = db["phones"].get(phone)
-    is_new = False
-    if not uid:
-        # ★ 隐私：uid 用随机 opaque ID，不包含手机号；手机号只存在 phones 映射里(服务端)
-        uid = "p" + uuid.uuid4().hex[:12]
-        is_new = True
-        db["users"][uid] = {"nickName": "新同学", "balance": 0.0,
-                            "points": 20, "owned": [], "withdraws": [],
-                            "blocked": [], "phone": phone}
-        db["phones"][phone] = uid
-    else:
-        db["users"].setdefault(uid, {})["phone"] = phone
-    save_db(db)
-    identity.issue(response,uid)
-    return {"ok": True, "uid": uid, "nickName": db["users"][uid]["nickName"], "isNew": is_new}
-
-
-@app.post("/api/auth/bind")
-def auth_bind(payload: dict = Body(...)):
-    """把本机旧账号（未登录前用的）绑定到手机号，历史数据不丢。"""
-    db = load_db()
-    uid = payload.get("uid", "")
-    phone = _re.sub(r"\D", "", payload.get("phone", ""))
-    code = (payload.get("code") or "").strip()
-    if not uid or not _re.fullmatch(r"1[3-9]\d{9}", phone):
-        return JSONResponse({"error": "参数不对"}, status_code=400)
-    rec = db.get("sms_codes", {}).get(phone)
-    if not rec or code != rec.get("code") or time.time() > rec.get("exp", 0):
-        return JSONResponse({"error": "验证码不对或已过期"}, status_code=400)
-    existing = db.get("phones", {}).get(phone)
-    if existing and existing != uid:
-        # 先不消费验证码：前端可改走「登录该手机号已有账号」
-        return JSONResponse({"error": "该手机号已绑定其他账号"}, status_code=409)
-    db["sms_codes"].pop(phone, None)
-    db.setdefault("phones", {})[phone] = uid
-    get_user(db, uid)["phone"] = phone
-    save_db(db)
-    return {"ok": True}
-
-
 # ---------- 账号 + 密码登录（0 元、0 门槛，无需短信/第三方） ----------
 import hashlib as _hashlib
+import secrets
+import unicodedata
 
 
 def _pwd_hash(pwd, salt):
@@ -2558,9 +2414,60 @@ def _acc_key(name):
     return (name or "").strip().lower()
 
 
+def recovery_hash(answers, salt):
+    if not isinstance(answers, list) or len(answers) != 2:
+        return None
+    normalized = []
+    for item in answers:
+        if not isinstance(item, dict) or item.get("question") not in ("book", "place", "hobby", "dish", "dream"):
+            return None
+        raw = item.get("answer")
+        if not isinstance(raw, str) or len(raw) > 80:
+            return None
+        answer = " ".join(unicodedata.normalize("NFKC", raw).casefold().split())
+        if len(answer) < 3:
+            return None
+        normalized.append((item["question"], answer))
+    if any(a == b for a, b in zip(*normalized)):
+        return None
+    data = json.dumps(sorted(normalized), ensure_ascii=False).encode()
+    return hashlib.pbkdf2_hmac("sha256", data, salt.encode(), 600000).hex()
+
+
+def set_recovery(account, answers):
+    salt = secrets.token_hex(16)
+    value = recovery_hash(answers, salt)
+    if not value:
+        raise HTTPException(400, "请选择两个不同问题，答案各 3–80 个字符且不能相同")
+    account.update(recoverySalt=salt, recoveryHash=value, recoveryFails=0, recoveryLock=0)
+
+
+@app.post("/api/v1/account/recovery")
+def update_recovery(request: Request, payload: dict):
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        a = next((x for x in db["accounts"].values() if x["uid"] == request.state.uid), None)
+        pwd = payload.get("pwd")
+        if not a or not isinstance(pwd, str) or not 6 <= len(pwd) <= 32:
+            raise HTTPException(400, "请填写当前账号密码")
+        if a.get("lock", 0) > time.time():
+            raise HTTPException(429, "请稍后再试")
+        if not secrets.compare_digest(_pwd_hash(pwd, a["salt"]), a["pwd"]):
+            a["fails"] = a.get("fails", 0) + 1
+            if a["fails"] >= 5:
+                a.update(fails=0, lock=time.time()+600)
+            storage.write(c, db)
+            return JSONResponse({"error":"当前密码不正确"}, status_code=400)
+        set_recovery(a, payload.get("answers"))
+        a.pop("rec", None)
+        a["fails"] = 0
+        storage.write(c, db)
+    return {"ok": True}
+
+
 @app.post("/api/auth/register")
 def auth_register(response: Response, payload: dict = Body(...)):
-    """昵称+密码注册。返回的恢复码只在创建时展示一次，忘记密码时用它重置。"""
+    """新界面使用两道密保；仅为旧客户端保留一次性恢复码。"""
     db = load_db()
     db.setdefault("accounts", {})
     name = (payload.get("name") or "").strip()
@@ -2578,10 +2485,14 @@ def auth_register(response: Response, payload: dict = Body(...)):
     db["accounts"][k] = {"name": name, "uid": uid, "salt": salt,
                          "pwd": _pwd_hash(pwd, salt), "rec": rec,
                          "fails": 0, "lock": 0, "ctime": time.time()}
+    if "answers" in payload:
+        set_recovery(db["accounts"][k], payload["answers"])
+        db["accounts"][k].pop("rec")
+        rec = None
     db["users"][uid] = {"nickName": name, "balance": 0.0, "points": 20,
                         "owned": [], "withdraws": [], "blocked": []}
     save_db(db)
-    identity.issue(response,uid)
+    identity.issue(response,uid,payload.get("remember") is not False)
     return {"ok": True, "uid": uid, "nickName": name, "recover": rec}
 
 
@@ -2610,30 +2521,39 @@ def auth_pwd(response: Response, payload: dict = Body(...)):
     a["fails"] = 0
     a["lock"] = 0
     save_db(db)
-    identity.issue(response,a["uid"])
+    identity.issue(response,a["uid"],payload.get("remember") is not False)
     return {"ok": True, "uid": a["uid"], "nickName": a["name"]}
 
 
 @app.post("/api/auth/reset")
 def auth_reset(payload: dict = Body(...)):
-    """忘记密码的兜底：昵称 + 恢复码 + 新密码。"""
-    db = load_db()
-    name = (payload.get("name") or "").strip()
-    rec = (payload.get("rec") or "").strip().upper()
-    pwd = payload.get("pwd") or ""
-    a = db.get("accounts", {}).get(_acc_key(name))
-    if not a or not rec or rec != a.get("rec", ""):
-        return JSONResponse({"error": "昵称或恢复码不对"}, status_code=400)
-    if len(pwd) < 6 or len(pwd) > 32:
-        return JSONResponse({"error": "新密码 6-32 位"}, status_code=400)
-    a["salt"] = uuid.uuid4().hex
-    a["pwd"] = _pwd_hash(pwd, a["salt"])
-    a["fails"] = 0
-    a["lock"] = 0
+    name, pwd = payload.get("name"), payload.get("pwd")
+    if not isinstance(name, str) or not isinstance(pwd, str) or not 6 <= len(pwd) <= 32:
+        raise HTTPException(400, "请填写注册昵称和 6–32 位新密码")
     with storage.sql(True) as c:
-        storage.write(c,db)
-        c.execute('delete from sessions where uid=?',(a['uid'],))
-        c.execute('delete from grants where uid=?',(a['uid'],))
+        db = storage.read(c)
+        a = db.get("accounts", {}).get(_acc_key(name))
+        if a and a.get("recoveryLock", 0) > time.time():
+            raise HTTPException(429, "尝试次数过多，请 10 分钟后再试")
+        rec = payload.get("rec")
+        if a and a.get("recoveryHash"):
+            value = recovery_hash(payload.get("answers"), a["recoverySalt"])
+            valid = value and secrets.compare_digest(value, a["recoveryHash"])
+        else:
+            valid = a and a.get("rec") and isinstance(rec, str) and secrets.compare_digest(rec.strip().upper().encode(), a["rec"].encode())
+        if not valid:
+            if a:
+                a["recoveryFails"] = a.get("recoveryFails", 0) + 1
+                if a["recoveryFails"] >= 5:
+                    a.update(recoveryFails=0, recoveryLock=time.time()+600)
+                storage.write(c, db)
+            return JSONResponse({"error":"注册昵称或找回信息不匹配"}, status_code=400)
+        a.update(salt=uuid.uuid4().hex, fails=0, lock=0, recoveryFails=0, recoveryLock=0)
+        a["pwd"] = _pwd_hash(pwd, a["salt"])
+        a.pop("rec", None)
+        storage.write(c, db)
+        c.execute("delete from sessions where uid=?", (a["uid"],))
+        c.execute("delete from grants where uid=?", (a["uid"],))
     return {"ok": True}
 
 

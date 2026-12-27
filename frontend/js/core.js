@@ -1,6 +1,7 @@
 /* ================= 身份 ================= */
 var UID_KEY='uid_v1', NICK_KEY='nick_v1';
 function getUid(){
+  if(signedUid)return signedUid;
   var u=localStorage.getItem(UID_KEY);
   if(!u){u='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
     localStorage.setItem(UID_KEY,u);}
@@ -9,10 +10,32 @@ function getUid(){
 function getNick(){return localStorage.getItem(NICK_KEY)||'';}
 function setNick(n){localStorage.setItem(NICK_KEY,n);}
 
-/* ---------- 登录（账号+密码为主，手机号验证码备用） ---------- */
-var lgTimer=null, lgPending=null, lgOldUid='', pendingOldUid='';
+/* 只有服务端会话可以确认登录，浏览器只保存界面偏好与显示缓存。 */
+let signedUid='', authRevision=0;
+
+const questions={book:'你最想重读的一本书是什么？',place:'你想再去一次的地方是哪里？',hobby:'你小时候最喜欢的活动是什么？',dish:'你最难忘的一道菜是什么？',dream:'你小时候最想从事什么职业？'};
+function securityFields(){
+  const options=Object.entries(questions).map(([id,q])=>`<option value="${id}">${q}</option>`).join('');
+  return `<fieldset class="security-fields"><legend>密码找回 · 两道密保问题</legend><p>请记住注册昵称、问题和答案，两题顺序不限。答案至少 3 个字符，避免使用公开信息。</p>${[1,2].map(i=>`<select aria-label="密保问题 ${i}"><option value="">选择问题 ${i}</option>${options}</select><input type="password" autocomplete="off" aria-label="密保答案 ${i}" placeholder="答案 ${i}" maxlength="80">`).join('')}</fieldset>`;
+}
+function securityValues(root){
+  const inputs=root.querySelectorAll('input');
+  const pairs=Array.from(root.querySelectorAll('select'),(el,i)=>({question:el.value,answer:inputs[i].value.trim()}));
+  if(pairs.some(x=>!x.question||x.answer.length<3)||pairs[0].question===pairs[1].question||pairs[0].answer===pairs[1].answer)throw Error('请选择两个不同问题，答案至少 3 个字符且不能相同');
+  return pairs;
+}
+const newSecurity=document.getElementById('new-security'),resetSecurity=document.getElementById('reset-security');
+newSecurity.innerHTML=resetSecurity.innerHTML=securityFields();
+document.getElementById('legacy-reset').onchange=function(){resetSecurity.hidden=this.checked;document.getElementById('rs-rec').hidden=!this.checked};
+document.getElementById('set-security').onclick=()=>{
+  showDialog('设置密保','保存后，旧密保或恢复码将失效。',[{t:'取消',c:'d-cancel'},{t:'保存',c:'d-ok',fn:async function(){
+    const form=document.getElementById('security-editor');if(this.disabled)return;this.disabled=true;
+    try{const answers=securityValues(form.querySelector('fieldset')),pwd=form.querySelector('#security-pwd').value;
+      await api('/api/v1/account/recovery',{method:'POST',body:JSON.stringify({pwd,answers})});if(form.isConnected)closeDialog();toast('密保已更新');
+    }catch(e){form.querySelector('[role=alert]').textContent=e.message}finally{this.disabled=false}
+  }}],`<div id="security-editor"><input type="password" autocomplete="current-password" id="security-pwd" aria-label="当前密码" placeholder="当前密码" maxlength="32">${securityFields()}<div role="alert" class="auth-error"></div></div>`);
+};
 function lgTip(t){document.getElementById('lg-tip').textContent=t||'';}
-function lgTipPh(t){document.getElementById('lg-tip-ph').textContent=t||'';}
 function lgTip2(t){document.getElementById('lg-tip2').textContent=t||'';}
 var authResize=null;
 function lgSwitch(m){
@@ -22,10 +45,8 @@ function lgSwitch(m){
   var start=panes.getBoundingClientRect().height;
   if(authResize)authResize.cancel();
   panes.querySelectorAll('.auth-pane').forEach(function(pane){pane.hidden=pane.id!=='lg-pane-'+m;});
-  var toggle=document.getElementById('lg-sw');
-  toggle.textContent=(m==='phone')?'‹ 用账号密码登录':'用手机号验证码登录 ›';
-  toggle.onclick=function(){lgSwitch(m==='phone'?'pwd':'phone');};
-  lgTip('');lgTipPh('');lgTip2('');
+  lgTip('');lgTip2('');
+  if(m==='reset'){document.getElementById('login-heading').textContent='找回密码';document.getElementById('rs-name').value=document.getElementById('lg-name').value}
   if(overlay.classList.contains('on')){
     var end=panes.getBoundingClientRect().height;
     if(!reducedMotion.matches&&start!==end&&panes.animate){
@@ -36,14 +57,14 @@ function lgSwitch(m){
   }
 }
 function _lgAfterLogin(r,isNew){
-  var old=lgOldUid;
+  authRevision++;signedUid=r.uid;lastUnread=null;
   localStorage.setItem(UID_KEY,r.uid);
   if(r.nickName)setNick(r.nickName);
   setOverlay('login-mask',false);
   updateAccountLabel();
   if(document.getElementById('page-workspace').classList.contains('on')){loadStudyLight();Lux.plans()}
   if(isNew)toast('账号已创建');
-  Lux.mount(document.querySelector('.page.on').id);
+  if(!visualRouteReady){readRoute();visualRouteReady=true}else Lux.mount(document.querySelector('.page.on').id);
   refreshMeThen(function(){
     refreshBadge();
     if(document.getElementById('page-home').classList.contains('on'))renderHome();
@@ -56,83 +77,36 @@ function doPwdLogin(){
   if(nm.length<2){lgTip('昵称至少 2 个字');return;}
   if(pw.length<6){lgTip('密码至少 6 位');return;}
   lgTip('');
-  lgOldUid=pendingOldUid||localStorage.getItem(UID_KEY)||'';
+
   const registering=document.getElementById('auth-submit').dataset.mode==='register';
+  const body={name:nm,pwd:pw,remember:document.getElementById('remember-login').checked};
+  if(registering)try{body.answers=securityValues(newSecurity)}catch(e){return lgTip(e.message)}
   const submit=document.getElementById('auth-submit');if(submit.disabled)return;submit.disabled=true;
-  api(registering?'/api/auth/register':'/api/auth/pwd',{method:'POST',body:JSON.stringify({name:nm,pwd:pw})})
+  api(registering?'/api/auth/register':'/api/auth/pwd',{method:'POST',body:JSON.stringify(body)})
     .then(r=>{document.getElementById('lg-pwd').value='';if(!registering)return _lgAfterLogin(r,false);
-      lgPending=r;document.getElementById('rec-code').textContent=r.recover;lgSwitch('rec');})
+      newSecurity.innerHTML=securityFields();_lgAfterLogin(r,true);Lux.welcome();})
     .catch(e=>lgTip(e.message||'请稍后重试')).finally(()=>submit.disabled=false);
 }
 function authMode(register){
+  newSecurity.hidden=!register;
   const b=document.getElementById('auth-submit');b.dataset.mode=register?'register':'login';b.textContent=register?'创建账号':'登录';
   document.getElementById('login-heading').textContent=register?'注册知光':'登录知光';
   document.getElementById('auth-mode').textContent=register?'已有账号？去登录':'还没有账号？注册';
   document.getElementById('lg-pwd').autocomplete=register?'new-password':'current-password';lgTip('');
 }
-function lgRecDone(){
-  if(!lgPending){lgSwitch('pwd');return;}
-  var r=lgPending;lgPending=null;
-  document.getElementById('rec-code').textContent='';_lgAfterLogin(r,true);Lux.welcome();
-}
-function doReset(){
-  var nm=(document.getElementById('rs-name').value||'').trim();
-  var rc=(document.getElementById('rs-rec').value||'').trim().toUpperCase();
-  var pw=document.getElementById('rs-pwd').value||'';
-  if(!nm||rc.length<8||pw.length<6){lgTip2('请把昵称、8 位恢复码、新密码填完整');return;}
-  lgTip2('');
-  api('/api/auth/reset',{method:'POST',body:JSON.stringify({name:nm,rec:rc,pwd:pw})})
-    .then(function(){toast('密码已重置，请用新密码登录');document.getElementById('rs-rec').value='';document.getElementById('rs-pwd').value='';lgSwitch('pwd');})
-    .catch(function(e){lgTip2(e.message||'重置失败');});
-}
-/* ---------- 手机号验证码登录（备用） ---------- */
-function sendLoginCode(){
-  var ph=(document.getElementById('lg-phone').value||'').replace(/\D/g,'');
-  if(!/^1[3-9]\d{9}$/.test(ph)){lgTipPh('请输入正确的 11 位手机号');return;}
-  lgTipPh('');
-  var btn=document.getElementById('lg-send');btn.disabled=true;
-  api('/api/auth/code',{method:'POST',body:JSON.stringify({phone:ph})}).then(function(r){
-    toast(r.dev?'开发模式：验证码已写入服务器日志（journalctl -u notes -n 20 查看）':'验证码已发送，注意查收');
-    var n=60;btn.textContent=n+'s 后重发';
-    lgTimer=setInterval(function(){n--;btn.textContent=n+'s 后重发';
-      if(n<=0){clearInterval(lgTimer);btn.disabled=false;btn.textContent='获取验证码';}},1000);
-  }).catch(function(e){lgTipPh(e.message||'发送失败');btn.disabled=false;});
-}
-function doLogin(){
-  var ph=(document.getElementById('lg-phone').value||'').replace(/\D/g,'');
-  var cd=(document.getElementById('lg-code').value||'').replace(/\D/g,'');
-  if(!/^1[3-9]\d{9}$/.test(ph)){lgTipPh('请输入正确的手机号');return;}
-  if(cd.length<6){lgTipPh('请输入 6 位验证码');return;}
-  lgTipPh('');
-  var old=localStorage.getItem(UID_KEY);old=(old&&old.indexOf('u')===0)?old:'';
-  lgOldUid=old;
-  var after=function(x){
-    setOverlay('login-mask',false);
-    toast(x.bound?'绑定成功，历史数据已保留':(x.isNew?'账号创建成功，欢迎加入！':'欢迎回来！'));
-    refreshMeThen(function(){renderHome();});
-  };
-  var loginFlow=function(){
-    api('/api/auth/login',{method:'POST',body:JSON.stringify({phone:ph,code:cd})}).then(function(r){
-      _lgAfterLogin(r,r.isNew);
-    }).catch(function(e){lgTipPh(e.message||'登录失败');});
-  };
-  if(old){
-    // 本机有旧数据：先尝试绑定到手机号；手机号已有账号则改走登录
-    api('/api/auth/bind',{method:'POST',body:JSON.stringify({uid:old,phone:ph,code:cd})})
-      .then(function(){after({bound:true});})
-      .catch(function(e){
-        if(e.message&&e.message.indexOf('已绑定其他账号')>=0){lgTipPh('该手机号已有账号，正在为你切换…');loginFlow();}
-        else lgTipPh(e.message||'绑定失败');
-      });
-    return;
-  }
-  loginFlow();
+async function doReset(){
+  const name=document.getElementById('rs-name').value.trim(),pwd=document.getElementById('rs-pwd').value;
+  const button=document.querySelector('#lg-pane-reset .primary');if(button.disabled)return;
+  try{
+    if(!name||pwd.length<6)throw Error('请填写注册昵称和至少 6 位新密码');
+    const body={name,pwd};if(resetSecurity.hidden)body.rec=document.getElementById('rs-rec').value;else body.answers=securityValues(resetSecurity);
+    button.disabled=true;await api('/api/auth/reset',{method:'POST',body:JSON.stringify(body)});
+    document.getElementById('lg-name').value=name;document.getElementById('lg-pwd').value='';
+    document.getElementById('rs-rec').value=document.getElementById('rs-pwd').value='';resetSecurity.innerHTML=securityFields();lgSwitch('pwd');lgTip('密码已重置，请用新密码登录');
+  }catch(e){lgTip2(e.message)}finally{button.disabled=false}
 }
 function ensureLogin(){
-  var u=localStorage.getItem(UID_KEY);
-  if(u&&u.indexOf('p')===0)return;            // 已登录（真账号）
-  if(u&&u.indexOf('u')===0)pendingOldUid=u;   // ★ 暂存旧本机账号：登录/注册成功后自动合并数据
-  if(u){localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);}  // 清掉旧模拟账号
+  if(isSignedIn())return;
   const pwd=document.getElementById('lg-pwd');pwd.type='password';pwd.value='';document.getElementById('pwd-toggle').textContent='显示密码';lgSwitch('pwd');
   setOverlay('login-mask',true);
   document.getElementById('lg-name').focus({preventScroll:true});
@@ -140,10 +114,12 @@ function ensureLogin(){
 
 /* ================= 云端 API ================= */
 function api(path,opt){
+  const revision=authRevision;
   opt=opt||{};
   if(opt.body)opt.headers={'Content-Type':'application/json'};
   return fetch(path,opt).then(async function(r){
     var d=await r.json();
+    if(r.status===401&&signedUid&&revision===authRevision){signedUid='';authRevision++;localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);updateAccountLabel();ensureLogin()}
     if(!r.ok||d.error)throw new Error(d.error||(typeof d.detail==='string'?d.detail:'请求失败（'+r.status+'）'));
     return d;
   });

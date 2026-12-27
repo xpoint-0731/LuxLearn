@@ -6,10 +6,8 @@ from fastapi import Request, Response, HTTPException
 from .storage import sql, digest
 
 PUBLIC = {
-    "/api/auth/code",
     "/api/auth/register",
     "/api/auth/pwd",
-    "/api/auth/login",
     "/api/auth/reset",
     "/api/auth/logout",
     "/api/v1/session",
@@ -23,7 +21,12 @@ PUBLIC = {
 }
 
 
-def issue(response, uid):
+def cookie_name():
+    # Cookies share a host across ports; demo data stores must not share a login.
+    return os.getenv("LUX_SESSION_COOKIE", "lux_session")
+
+
+def issue(response, uid, remember=True):
     token = secrets.token_urlsafe(36)
     with sql(True) as c:
         c.execute("delete from sessions where expires<?", (time.time(),))
@@ -32,9 +35,9 @@ def issue(response, uid):
             (digest(token), uid, time.time() + 86400 * 7),
         )
     response.set_cookie(
-        "lux_session",
+        cookie_name(),
         token,
-        max_age=604800,
+        max_age=604800 if remember else None,
         httponly=True,
         samesite="lax",
         secure=os.getenv("LUX_HTTPS") == "1",
@@ -45,15 +48,15 @@ def signout(request: Request, response: Response):
     with sql(True) as c:
         c.execute(
             "delete from sessions where hash=?",
-            (digest(request.cookies.get("lux_session", "")),),
+            (digest(request.cookies.get(cookie_name(), "")),),
         )
-    response.delete_cookie("lux_session")
+    response.delete_cookie(cookie_name())
     return {"ok": True}
 
 
 async def identify(request: Request):
     path = request.scope["route"].path
-    if not path.startswith("/api/"):
+    if not path.startswith("/api/") and path != "/up/{name}":
         return
     origin = request.headers.get("origin")
     if (
@@ -62,7 +65,7 @@ async def identify(request: Request):
         and urlsplit(origin).netloc != request.headers["host"]
     ):
         raise HTTPException(403, "请使用本站提交")
-    token = request.cookies.get("lux_session", "")
+    token = request.cookies.get(cookie_name(), "")
     uid = ""
     if token:
         with sql() as c:
@@ -73,7 +76,7 @@ async def identify(request: Request):
             if row:
                 uid = row[0]
     request.state.uid = uid
-    if path in PUBLIC:
+    if path in PUBLIC or path == "/up/{name}":
         return
     if request.method == "GET" and path in (
         "/api/notes",

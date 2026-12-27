@@ -9,7 +9,7 @@ var pageNames={
   'page-shop':['铜板购','shop'], 'page-shop-detail':['商品详情','product']
 };
 function uiIcon(name){return '<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#'+name+'"/></svg>';}
-function isSignedIn(){return (localStorage.getItem(UID_KEY)||'').startsWith('p');}
+function isSignedIn(){return Boolean(signedUid);}
 function requireAccount(){if(isSignedIn())return true;ensureLogin();return false;}
 function updateAccountLabel(){document.getElementById('top-who').textContent=isSignedIn()?(getNick()||'我的账户'):'登录';}
 function showTool(key){if(key==='polish')return Lux.polish(); openView('page-library');}
@@ -36,12 +36,23 @@ function readRoute(){
   if(['page-me','page-msg','page-tutor'].includes(id)&&!isSignedIn()){showPage(defaultView(),false);ensureLogin();return;}
   showPage(id,false);
 }
+function updateBrand(){
+  const css=getComputedStyle(document.documentElement);
+  const dark=document.documentElement.dataset.theme==='dark';
+  const ink=css.getPropertyValue(dark?'--tone':'--lit').trim();
+  const ray=css.getPropertyValue(dark?'--ray':'--tone').trim();
+  const bg=css.getPropertyValue(dark?'--lit':'--plate').trim();
+  const mark=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${bg}"/><g transform="translate(5.76 5.76) scale(.82)" fill="none" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"><path stroke="${dark?'#17212b':'#ffffff'}" d="M17.25 30.5 29 10l10.85 18.9M12.4 39 6.1 50h45.8L48.6 44.3M5.5 34.75H30"/><path stroke="${ink}" d="M30 34.75H39.1L57.4 26.75M39.1 34.75L57.4 42.75"/></g></svg>`;
+  const icon='data:image/svg+xml,'+encodeURIComponent(mark);
+  document.querySelector('.mobile-brand img').src=icon;document.querySelector('link[rel=icon]').href=icon;
+  document.querySelector('.wordmark').style.setProperty('--logo-ray',ray);
+}
 function applyTheme(value){
   const picker=document.getElementById('theme-pick');if(picker)picker.value=value;
   var dark=value==='dark'||(value==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('.mobile-brand img').src='/assets/assets/favicon'+(dark?'-dark':'')+'.svg';
   document.documentElement.dataset.theme=dark?'dark':'light';
   document.querySelector('.wordmark img').src='/assets/assets/luxlearn-logo-'+(dark?'dark':'light')+'.svg';
+  updateBrand();
   var toggle=document.getElementById('theme-toggle');
   if(!toggle.querySelector('.solar')){
     toggle.innerHTML=`<svg class="icon solar" viewBox="0 0 24 24" aria-hidden="true">
@@ -80,7 +91,24 @@ document.addEventListener('keydown',function(e){
 });
 function syncTheme(){applyTheme(localStorage.getItem('lux_theme')||'system');}
 syncTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncTheme);
-api('/api/v1/session').then(r=>{
-  if(r.uid){localStorage.setItem(UID_KEY,r.uid);setNick(r.nickName);refreshMeThen(()=>{updateAccountLabel();refreshBadge();if(document.querySelector('#page-shop.on'))renderShop();if(document.querySelector('#page-shop-detail.on'))shopDetail(window.luxProduct);});}
-  else {localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);}
-}).catch(e=>toast(e.message)).finally(()=>{updateAccountLabel();readRoute();visualRouteReady=true;});
+async function restoreSession(attempt=0){
+  const revision=authRevision;
+  let r;
+  try{
+    r=await api('/api/v1/session',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(10000)});
+  }catch(e){
+    if(revision!==authRevision)return;
+    const retry=()=>{if(revision===authRevision)restoreSession(attempt+1)};
+    if(attempt===0){toast('暂时无法确认登录，正在重连');setTimeout(retry,3000)}
+    else showDialog('连接中断','登录信息已保留，请检查网络后重试。',[{t:'重新连接',c:'d-ok',fn:()=>{closeDialog();retry()}}]);
+    return;
+  }
+  if(revision!==authRevision)return;
+  signedUid=r.uid||'';
+  if(r.uid){localStorage.setItem(UID_KEY,r.uid);setNick(r.nickName);refreshBadge()}
+  else{localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY)}
+  updateAccountLabel();readRoute();visualRouteReady=true;
+}
+
+restoreSession();
+window.addEventListener('storage',e=>{if(e.key===UID_KEY&&signedUid&&e.newValue!==signedUid)location.reload()});

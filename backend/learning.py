@@ -1,6 +1,7 @@
 """Versioned, owner-scoped reading and publishing. PDFium is serialized per process."""
 
 import json
+import os
 import re
 import secrets
 import threading
@@ -9,7 +10,7 @@ from contextlib import closing
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from .clarity import label, relabel
+from .clarity import label, relabel, coherent_exercise
 from .config import STORAGE_DIR
 from .exercises import HINTS, topic
 from .provider import ask, notice, status
@@ -607,6 +608,7 @@ def ai_state():
     state = status()
     return dict(
         state,
+        reviewAI=os.getenv("LUX_REVIEW_AI") == "1",
         managed=dict(state, desc="知光 AI · " + state["state"]),
         personal={"desc": "仅服务器配置"},
     )
@@ -622,7 +624,8 @@ def assistant(request: Request, p: dict):
     uid = request.state.uid
     action = request.url.path.split("/")[-1]
     question = str(p.get("question", ""))
-    if len(question) > 2000:
+    selection = p.get("selection", "") if action == "assistant" else ""
+    if not isinstance(selection,str) or len(question) + len(selection) > 2000:
         raise HTTPException(422, "问题和选区合计最多 2000 字")
     text = str(p.get("content") or p.get("text") or "")
     if "messages" in p:
@@ -654,6 +657,7 @@ def assistant(request: Request, p: dict):
         )
         + "若用户要求提示，先给线索和追问，不给答案。",
     )
+    dialogue = None
     if action == "assistant" and p.get("consent") is True:
         history = p.get("context", [])
         if (
@@ -662,21 +666,32 @@ def assistant(request: Request, p: dict):
             or not all(
                 isinstance(m, dict)
                 and all(
-                    isinstance(m.get(k), str) and len(m[k]) <= 420 for k in ("q", "a")
+                    isinstance(m.get(k), str) and len(m[k]) <= 2000 for k in ("q", "a")
                 )
                 for m in history
             )
         ):
             raise HTTPException(422, "追问上下文太长")
-        if history:
-            purpose += "针对最新追问解释不同之处，换一个具体例子，不重复上轮提示。历史对话仅供理解问题，不作原文依据。"
-            text += "\n前两轮对话：" + dump(history)
+        dialogue = dict(history=history, question=question.strip())
+        text = dump({"资料原文":text, "选区或原题与学生作答":selection}) if text or selection else ""
+        purpose = (
+            "先理解最后一条用户消息实际想得到什么，包括口语、省略、否定、难度、格式与数量要求。"
+            "用历史消解指代，但允许换话题。第一句就回应最新需求，不默认批改原题、重复题干、强行举例或列建议。"
+            "要求练习就直接给可独立作答的新题，未指定数量时只给一道，条件充分且难度符合要求，代码用带语言的 Markdown 围栏，除非要求否则不附答案。"
+            "出题时先在内部独立求解，核对每个小问与最终代码、数值、分支是否一致。不问代码里不存在的结构。"
+            "要提示就只点拨下一步；要求解释或核对时先核算再说清具体原因，指出错误位置，不盲从原答案。"
+            "若用户在回答你上一轮出的题，评这道新题而非背景题。要求改写或计划就交付成品，不能假称已操作网站。"
+            "严格遵守指定数量，一个问题不能拆成多个问句。缺关键信息才问一个澄清问题。按用户语言和篇幅作答。"
+            "涉及资料原文的结论必须提供 source 段落编号及 quote 至少四字逐字摘录。"
+            "自主举例、创作新题或与原文无关的回答标 scope=extension，source 和 quote 留空，不声称出自资料；其他标 scope=source。"
+        )
     obj = ask(
-        purpose + " 输出 {reply:中文回答,source:依据编号,quote:原文逐字摘录}。",
-        text + "\n问题：" + question,
+        purpose + (" 输出 JSON {reply,scope,source,quote,kind}，kind 为 exercise（出题）或 answer（其他）。" if dialogue else " 输出 {reply:中文回答,source:依据编号,quote:原文逐字摘录}。"),
+        text if dialogue else text + "\n问题：" + question,
         p.get("consent") is True,
         1200,
         low=p.get("low") is True,
+        **({"dialogue":dialogue} if dialogue else {}),
     )
     quote = str(obj.get("quote", ""))
     ref = next(
@@ -689,10 +704,14 @@ def assistant(request: Request, p: dict):
         ),
         None,
     )
-    if isinstance(obj.get("reply"), str) and obj["reply"].strip() and (not mid or ref):
+    extension = bool(dialogue and obj.get("scope") == "extension" and not obj.get("source") and not obj.get("quote"))
+    if dialogue and obj.get("kind") == "exercise" and isinstance(obj.get("reply"),str) and not coherent_exercise(obj["reply"]):
+        return dict(engine="本地校验", notice="这道新题的 Python 代码不完整或与题意不符，已拦下。可修改要求后重新发送，未自动重试。",reply="")
+    if isinstance(obj.get("reply"), str) and obj["reply"].strip() and (not mid or ref or extension):
         return dict(
             reply=str(obj["reply"]),
             engine="DeepSeek",
+            notice="拓展回答 · 非原文摘录" if extension and mid else "",
             source=ref and ref["id"],
             quote=quote if ref else "",
             subject=str(obj.get("subject", "")),

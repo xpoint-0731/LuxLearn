@@ -7,11 +7,11 @@
   <link rel="icon" type="image/svg+xml" href="/assets/assets/favicon.svg?v=2c9bae2d9f">
   <!-- 修改下方带版本的资源时，更新 v，避免刷新后混用新旧文件。 -->
   <link rel="stylesheet" href="/assets/css/legacy.css?v=3bb8797041">
-  <script defer src="/assets/js/motion.js?v=71f318f834"></script>
+  <script defer src="/assets/js/motion.js?v=6d18160f7d"></script>
   <link rel="stylesheet" href="/assets/css/lux.css?v=1053251202">
   <link rel="stylesheet" href="/assets/css/learning.css?v=7771372048">
   <link rel="stylesheet" href="/assets/css/mobile.css?v=6b23cc40cc" media="(max-width: 780px)">
-<link rel="stylesheet" href="/assets/css/clarity.css?v=0ff2768be3">
+<link rel="stylesheet" href="/assets/css/clarity.css?v=32fbf0ecc8">
 <link rel="stylesheet" href="/assets/css/refraction.css?v=ae0de8bccd">
 </head>
 <body>
@@ -19,7 +19,7 @@
 
 <div class="shell">
   <aside class="rail" aria-label="站点导航">
-    <button type="button" class="wordmark" data-view="page-workspace" aria-label="知光工作台"><img src="/assets/assets/luxlearn-logo-light.svg?v=72f87160f3" alt="LuxLearn"></button>
+    <button type="button" class="wordmark" data-view="page-workspace" aria-label="知光工作台"><img src="/assets/assets/luxlearn-logo-light.svg?v=72f87160f3" alt="LuxLearn"><svg class="brand-ray" viewBox="0 0 236 64" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" d="M30 34.75H39.1L57.4 26.75M39.1 34.75L57.4 42.75"/></svg></button>
     <div class="rail-caption">课程复习与笔记市场</div>
     <nav class="rail-nav" aria-label="主要页面">
       <div class="nav-label">复习</div>
@@ -112,7 +112,7 @@
         </section></details>
       </div>
 
-      <div class="market-heading"><h2 tabindex="-1">笔记列表</h2><span id="market-count" aria-live="polite"></span></div>
+      <div class="market-heading"><h2 tabindex="-1">笔记列表</h2><span id="market-count" aria-live="polite"></span><button type="button" class="inline-publish mobile-only" data-view="page-publish">＋ 发布</button></div>
       <div id="msg-tip"></div><div id="note-list" aria-live="polite"></div>
     </div>
     <aside class="market-aside"><h2>模拟交易</h2><p>可以先看笔记再下单。订单会保留，不会扣款。</p><button type="button" class="text-action" data-view="page-me">查看我的交易 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#arrow"/></svg></button></aside>
@@ -176,7 +176,7 @@
     <div class="avatar"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#user"/></svg></div>
     <div>
       <div class="nick" id="me-nick"></div>
-      <div class="sub">ID：<span id="me-id"></span></div>
+      <div class="sub"><span id="me-id"></span></div>
     </div>
     <button class="wbtn" onclick="changeNick()">改名</button><button type="button" class="account-gear" data-view="page-settings" aria-label="设置与帮助"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#settings"/></svg>设置</button>
   </div>
@@ -225,7 +225,7 @@
     <div id="plan-list"></div>
   </div>
   <h2 class="account-section">账号与安全</h2>
-  <button class="btn ghost" onclick="switchIdentity()">退出登录</button>
+  <button class="btn ghost" id="set-security">设置或更换密保</button> <button class="btn ghost" onclick="switchIdentity()">退出登录</button>
   <div class="card" id="admin-entry" style="display:none">
     <div class="sec">管理后台（仅管理员可见）</div>
     <div id="admin-box"></div>
@@ -416,7 +416,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<!-- ============ 继续（账号+密码为主；手机号验证码为备用） ============ -->
+<!-- ============ 账号与密保 ============ -->
 <div class="mask" id="login-mask" inert role="dialog" aria-modal="true" aria-labelledby="login-heading">
   <div class="dialog auth-dialog">
     <div class="auth-heading"><h3 id="login-heading">登录知光</h3><button type="button" class="quiet-icon" data-close-login aria-label="关闭登录">×</button></div>
@@ -427,59 +427,44 @@
     <div class="auth-pane" id="lg-pane-pwd">
       <input id="lg-name" autocomplete="username" aria-label="昵称" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="昵称（2-16 字）" maxlength="16">
       <input id="lg-pwd" autocomplete="current-password" onkeydown="if(event.key==='Enter'&&!event.isComposing)doPwdLogin()" aria-label="密码" type="password" class="input" style="width:100%;margin-bottom:6px;box-sizing:border-box" placeholder="密码（至少 6 位）" maxlength="32">
+      <label class="remember-login"><input id="remember-login" type="checkbox" checked> 在此设备保持登录 7 天</label>
+      <div id="new-security" hidden></div>
       <div id="lg-tip" class="auth-error" role="alert"></div>
       <button class="btn primary" style="width:100%" id="auth-submit" onclick="doPwdLogin()">登录</button>
       <div class="auth-links"><button type="button" id="auth-mode" class="auth-link" onclick="authMode(document.getElementById('auth-submit').dataset.mode!=='register')">还没有账号？注册</button><button type="button" class="auth-link" id="pwd-toggle" onclick="const pw=document.getElementById('lg-pwd');pw.type=pw.type==='password'?'text':'password';this.textContent=pw.type==='password'?'显示密码':'隐藏密码'">显示密码</button></div>
       <div class="auth-links"><button type="button" class="auth-link" onclick="lgSwitch('reset')">忘记密码？</button></div>
     </div>
 
-    <!-- 忘记密码：恢复码重置 -->
+    <!-- 密保找回；旧账号兼容一次性恢复码 -->
     <div class="auth-pane" id="lg-pane-reset" hidden>
-      <input id="rs-name" aria-label="昵称" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="昵称" maxlength="16">
-      <input id="rs-rec" aria-label="恢复码" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="8 位恢复码（注册时给你的）" maxlength="8">
+      <input id="rs-name" aria-label="注册昵称" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="注册昵称" maxlength="16">
+      <div id="reset-security"></div>
+      <label class="remember-login"><input type="checkbox" id="legacy-reset"> 使用旧账号恢复码</label>
+      <input hidden id="rs-rec" aria-label="恢复码" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="8 位恢复码（注册时给你的）" maxlength="8">
       <input id="rs-pwd" aria-label="新密码" type="password" class="input" style="width:100%;margin-bottom:6px;box-sizing:border-box" placeholder="新密码（至少 6 位）" maxlength="32">
       <div id="lg-tip2" class="auth-error" role="alert"></div>
       <button class="btn primary" style="width:100%" onclick="doReset()">重置密码</button>
       <div class="auth-links"><button type="button" class="auth-link" onclick="lgSwitch('pwd')">‹ 返回登录</button></div>
     </div>
 
-    <!-- 注册成功：展示恢复码 -->
-    <div class="auth-pane" id="lg-pane-rec" hidden>
-      <p style="font-size:13px;margin-bottom:10px">请保存恢复码。忘记密码时可用它重置。</p>
-      <div id="rec-code" style="font-size:24px;font-weight:700;letter-spacing:4px;text-align:center;background:var(--bg);border-radius:10px;padding:14px;margin-bottom:10px;color:var(--purple)"></div>
-      <button class="btn primary" style="width:100%" onclick="lgRecDone()">已保存，继续</button>
     </div>
-
-    <!-- 手机号验证码（备用） -->
-    <div class="auth-pane" id="lg-pane-phone" hidden>
-      <input id="lg-phone" aria-label="手机号" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="手机号" maxlength="11" inputmode="numeric">
-      <div style="display:flex;gap:8px;margin-bottom:6px">
-        <input id="lg-code" aria-label="验证码" class="input" style="flex:1;min-width:0" placeholder="6 位验证码" maxlength="6" inputmode="numeric">
-        <button id="lg-send" class="btn ghost" style="width:118px;flex-shrink:0" onclick="sendLoginCode()">获取验证码</button>
-      </div>
-      <div id="lg-tip-ph" class="auth-error" role="alert"></div>
-      <button class="btn primary" style="width:100%" onclick="doLogin()">登录 / 自动注册</button>
-      <p class="auth-hint">未注册过的手机号将自动创建新账号</p>
-    </div>
-
-    </div>
-    <div class="auth-links"><button class="auth-link" id="guest-settings" type="button">外观设置</button><button type="button" class="auth-link" id="lg-sw" onclick="lgSwitch('phone')">用手机号验证码登录 ›</button></div>
+    <div class="auth-links"><button class="auth-link" id="guest-settings" type="button">外观设置</button></div>
   </div>
 </div>
 
-  <script defer src="/assets/js/core.js?v=088ccd4ec9"></script>
+  <script defer src="/assets/js/core.js?v=f21fc24366"></script>
   <script defer src="/assets/js/shop-legacy.js?v=5728802a35"></script>
   <script defer src="/assets/js/market.js?v=4e84ca74c9"></script>
   <script defer src="/assets/js/study-legacy.js?v=7497965543"></script>
-  <script defer src="/assets/js/account.js?v=0f31b04e47"></script>
-  <script defer src="/assets/js/community-legacy.js?v=384c43891e"></script>
-  <script defer src="/assets/js/ai-legacy.js?v=7f92a8f27f"></script>
+  <script defer src="/assets/js/account.js?v=0f31aee9ee"></script>
+  <script defer src="/assets/js/community-legacy.js?v=aebec3c332"></script>
+  <script defer src="/assets/js/ai-legacy.js?v=1376461ad1"></script>
   <script defer src="/assets/js/mobile.js?v=3f52f2eab0"></script>
   <script defer src="/assets/js/study-light.js?v=29cebc5bb0"></script>
   <script defer src="/assets/assets/prism/syntax.js?v=2e65c429d2"></script>
   <script defer src="/assets/js/reading.js?v=341b0d5b57"></script>
-  <script defer src="/assets/js/refraction.js?v=6a25ddb3ea"></script>
-  <script defer src="/assets/js/workspace.js?v=95dd91bdf3"></script>
+  <script defer src="/assets/js/refraction.js?v=74a731275f"></script>
+  <script defer src="/assets/js/workspace.js?v=e6a58dfb86"></script>
 <dialog id="lens" class="prism" aria-labelledby="lens-title"></dialog>
 </body>
 </html>

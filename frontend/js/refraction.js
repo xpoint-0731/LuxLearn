@@ -53,7 +53,7 @@ const Lux=(()=>{
  const palettes=[['forest','森屿'],['blue','潮汐'],['clay','陶笺'],['violet','藤雾'],['slate','月岩']];
  function palette(id){
    if(!palettes.some(x=>x[0]===id))id='forest';
-   document.documentElement.dataset.palette=id;localStorage.luxPalette=id;
+   document.documentElement.dataset.palette=id;localStorage.luxPalette=id;window.updateBrand?.();
    for(const b of all('[data-lux=palette]'))b.setAttribute('aria-pressed',String(b.dataset.key===id));
  }
  palette(localStorage.luxPalette);
@@ -86,10 +86,10 @@ const Lux=(()=>{
  }
  function welcome(){const key='luxGuide:'+getUid();if(!localStorage[key]){localStorage[key]='1';guide()}}
  motion();reducedMotion.addEventListener('change',motion);
- function nav(){for(const sel of ['.rail-nav','.mobile-tabs']){const nav=document.querySelector(sel),active=nav.querySelector('[aria-current]');if(!active){nav.style.setProperty('--mark','0');continue}nav.style.setProperty('--mark','1');nav.style.setProperty('--dy',active.offsetTop+'px');nav.style.setProperty('--dx',active.offsetLeft+active.offsetWidth/2+'px')}}
+ function nav(){for(const sel of ['.rail-nav','.mobile-tabs']){const nav=document.querySelector(sel),active=nav.querySelector('[aria-current]');if(!active){nav.style.setProperty('--mark','0');continue}nav.style.setProperty('--mark','1');nav.style.setProperty('--dy',Math.round(active.getBoundingClientRect().top-nav.getBoundingClientRect().top)+'px');nav.style.setProperty('--dx',active.offsetLeft+active.offsetWidth/2+'px')}}
  window.addEventListener('resize',nav);
  let lastCatalog;async function catalog(){let c=await get('materials');lastCatalog=c;docs=[...c.materials,demo,{id:'python-demo',title:'读懂程序执行顺序 · 免费示例',subject:'计算机',chapter:'Python 基础',readonly:true}];return c}
- function mount(id){if(id==='page-publish'){$('review-option').hidden=!meCache?.reviewAI;$('review-consent').checked=false;if(pack)$('p-medium').value='digital'}if(id!=='page-detail'){detailNote=null;detailMid=''}view=id;const key=++epoch;requestAnimationFrame(nav);const fn=next;next=null;
+ function mount(id){if(id==='page-publish'){get('ai/status').then(r=>$('review-option').hidden=!r.reviewAI).catch(()=>{});$('review-consent').checked=false;if(pack)$('p-medium').value='digital'}if(id!=='page-detail'){detailNote=null;detailMid=''}view=id;const key=++epoch;requestAnimationFrame(nav);const fn=next;next=null;
    if(id!=='page-publish'&&pack)clear();
    if(id!=='page-library')doc=null;
    const area=[lib,prac,settings].find(x=>x.id===id);if(!area)return;
@@ -227,7 +227,7 @@ const Lux=(()=>{
  const nodes=points.map((k,i)=>{const [x,y]=pos.get(k.id),j=states.indexOf(k.state);return `<g class="node st${j}" transform="translate(${x},${y})" tabindex="0" role="button" aria-label="${h(k.name+' '+k.state)}" data-lux="node" data-key="${k.id}" style="--i:${Math.min(i,10)}"><title>${h(k.name)}</title><rect y="-40" width="${w}" height="80" rx="8"/><text x="10" y="-16">${symbols[j]}${lines(k.name,w-46)}</text><text x="30" y="25" class="ratio">${k.state} · ${k.right}/${k.total}</text></g>`}).join('');
  $('studio').innerHTML=bar(bt('关系图','draw','',true),bt('列表','list'),bt('−','out'),bt('＋','in'),bt('聚焦薄弱点','weak'))+`<div id="graph"><svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg"><g class="rays">${paths}</g><g transform="translate(0 ${root})"><title>${h(course.title)}</title><rect x="10" y="-34" width="146" height="68" rx="8" fill="var(--solid)"/><text y="-2" font-size="14" fill="var(--solid-text)">${lines(rootLabel,110)}</text></g>${nodes}</svg></div><div id="graph-list" hidden>${points.map(k=>`<div class="lx-row"><span>${symbols[states.indexOf(k.state)]}</span><div>${h(k.name)}<p>${k.state} · ${k.right}/${k.total}</p></div>${bt('详情','node',k.id)}</div>`).join('')}</div>`;
  const g=$('graph');let drag;g.onpointerdown=e=>{if(e.target.closest('.node')||e.pointerType==='touch')return;drag=[e.clientX+g.scrollLeft,e.clientY+g.scrollTop];g.setPointerCapture(e.pointerId)};g.onpointermove=e=>{if(drag)g.scrollTo(drag[0]-e.clientX,drag[1]-e.clientY)};g.onlostpointercapture=()=>drag=null;g.onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();node(e.target.dataset.key)}};g.onwheel=e=>{if(e.ctrlKey){e.preventDefault();scale(e.deltaY<0?1.15:.87)}};graphMode('draw');
- const fit=()=>{if(!g.isConnected)return;const compact=g.clientWidth<510;if(compact&&zoom===1)g.scrollLeft=186};
+ const fit=()=>{if(!g.isConnected)return;const compact=g.clientWidth<510;if(compact&&zoom===1)g.scrollLeft=Math.max(0,202-(g.clientWidth-w)/2)};
  fit();const resize=new ResizeObserver(()=>{if(!g.isConnected)resize.disconnect();else fit()});resize.observe(g);
  }
  function graphMode(a){const draw=a==='draw';$('graph').hidden=!draw;$('graph-list').hidden=draw;for(const b of $('studio').querySelectorAll('[data-lux]')){if(['draw','list'].includes(b.dataset.lux)){b.classList.toggle('primary',a===b.dataset.lux);b.setAttribute('aria-pressed',String(a===b.dataset.lux))}if(['in','out'].includes(b.dataset.lux))b.hidden=!draw}}
@@ -247,7 +247,7 @@ const Lux=(()=>{
    }
  const pick=(key,title,items)=>`<label>${title}<select data-filter="${key}">${opt('','全部')+[...new Set(items.filter(Boolean))].map(v=>opt(v,v,filters[key])).join('')}</select></label>`;
  $('studio').innerHTML=bar(pick('subject','课程',rows.map(x=>x.subject)),pick('kp','知识点',rows.map(x=>x.pointName||x.kp)),pick('status','状态',['待重做','已订正','验证未通过','已验证']))+tick('variant-ai','允许 DeepSeek 根据该题与知识点生成变式')+(rows.filter(x=>Object.entries(filters).every(([k,v])=>!v||v===(k==='kp'?x.pointName||x.kp:x[k]))).map(x=>panel(`<small>${h(x.title)} · ${h(x.pointName||x.kp)} · ${x.status}</small><br>`+result(x)+`<details><summary>作答与验证历史</summary>${x.family.map(y=>`<p>${y.mode==='variant'?'变式':y.mode==='redo'?'订正':'原题'} · ${rich(y.stem)}<br>${new Date(y.ts*1000).toLocaleDateString()} · ${h(y.given)} · ${h(y.reason)}</p>`).join('')}</details>`)).join('')||panel('这里还没有符合条件的错题。'));formatLater(prac);all('[data-filter]').forEach(el=>el.onchange=()=>{filters[el.dataset.filter]=el.value;wrong()})}
- async function prefs(){const r=await get('ai/status');settings.innerHTML=head('外观与体验','主题保存在当前设备，可随时切换。')+panel(`<label>主题模式<select id="theme-pick">${[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([k,t])=>opt(k,t,localStorage.lux_theme||'system')).join('')}</select></label>`+`<h3>主题色系</h3><div class="lx-palettes">${palettes.map(([key,title])=>`<button class="lx-btn" data-lux="palette" data-key="${key}" aria-pressed="${key===localStorage.luxPalette}"><span class="preview-ui" data-palette="${key}" aria-hidden="true"><i></i><i></i><i></i></span><span>${title}</span><span class="picked" aria-hidden="true">✓</span></button>`).join('')}</div>`+tick('juice','增强动效' ,localStorage.luxMotion!=='off')+'<p>关闭后恢复简洁过渡；系统的减少动态效果设置优先。</p>')+panel(`<h2>AI 服务与授权</h2><h3>知光助手 · ${h(r.state)}</h3><p>${h(r.model)} / 仅在明确同意后发送所选文字。没有可靠结果时使用本地规则。</p>`+bt('刷新状态','refresh','page-settings'))+panel('<h2>LuxLink · 本地只读授权</h2><p>指定外部客户端可读的资料及相关作答，24 小时有效。新授权替换旧凭据。</p>'+(isSignedIn()?docs.map((d,i)=>tick('grant'+i,h(d.title))).join('')+bar(bt('签发只读凭据','grant'),bt('撤销全部授权','revoke')):bt('登录','login')))+panel('<h2>设置与帮助</h2>'+bar(bt('使用指南','guide'),isSignedIn()?bt('制定复习计划','week'):'')+'<h3>关于知光</h3><p>LuxLearn · v0.6.1 明辨 · 精修 / '+h(r.build||'本地开发版')+'</p>');
+ async function prefs(){const r=await get('ai/status');settings.innerHTML=head('外观与体验','主题保存在当前设备，可随时切换。')+panel(`<label>主题模式<select id="theme-pick">${[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([k,t])=>opt(k,t,localStorage.lux_theme||'system')).join('')}</select></label>`+`<h3>主题色系</h3><div class="lx-palettes">${palettes.map(([key,title])=>`<button class="lx-btn" data-lux="palette" data-key="${key}" aria-pressed="${key===localStorage.luxPalette}"><span class="preview-ui" data-palette="${key}" aria-hidden="true"><i></i><i></i><i></i></span><span>${title}</span><span class="picked" aria-hidden="true">✓</span></button>`).join('')}</div>`+tick('juice','增强动效' ,localStorage.luxMotion!=='off')+'<p>关闭后恢复简洁过渡；系统的减少动态效果设置优先。</p>')+panel(`<h2>AI 服务与授权</h2><h3>知光助手 · ${h(r.state)}</h3><p>${h(r.model)} / 仅在明确同意后发送所选文字。没有可靠结果时使用本地规则。</p>`+bt('刷新状态','refresh','page-settings'))+panel('<h2>LuxLink · 本地只读授权</h2><p>指定外部客户端可读的资料及相关作答，24 小时有效。新授权替换旧凭据。</p>'+(isSignedIn()?docs.map((d,i)=>tick('grant'+i,h(d.title))).join('')+bar(bt('签发只读凭据','grant'),bt('撤销全部授权','revoke')):bt('登录','login')))+panel('<h2>设置与帮助</h2>'+bar(bt('使用指南','guide'),isSignedIn()?bt('制定复习计划','week'):'')+'<h3>关于知光</h3><p>LuxLearn · v0.6.2 明辨 · 精修 / '+h(r.build||'本地开发版')+'</p>');
  $('theme-pick').onchange=e=>{localStorage.lux_theme=e.target.value;syncTheme()};$('juice').onchange=e=>{localStorage.luxMotion=e.target.checked?'on':'off';motion()}}
  // In-memory only. Closing the panel never discards a response still in flight.
  const threads=new Map();
@@ -267,7 +267,7 @@ const Lux=(()=>{
  function ask(x){
    if(!requireAccount())return;
    ctx=x?{materialId:x.mid,source:x.source,low:true}:doc?.sources[at]?{materialId:doc.id,source:doc.sources[at].id}:{};
-   selection=x?'题目：'+x.stem+'，我的回答：'+x.given:window.getSelection().toString().trim().slice(0,1500);
+   selection=x?'题目：'+x.stem+(x.options?.length?'\n选项：'+x.options.join(' / '):'')+'\n\n我的回答：'+(x.given||'未作答'):window.getSelection().toString().trim().slice(0,1500);
    if(!x&&detailNote){
      if(detailMid){ctx={materialId:detailMid,source:detailNote.firstSource};selection='当前学习包：'+detailNote.title+'（首段）'}
      else selection=('仅参考公开简介，不推测付费正文：'+detailNote.title+' · '+detailNote.content).slice(0,1350);
@@ -276,7 +276,7 @@ const Lux=(()=>{
    modal('知光助手 · '+(pageNames[view]?.[0]||'学习'),
      '<div id="assistant-state" role="status">正在读取模型状态…</div>'+
      (selection?`<div class="lx-context">${rich(selection)}</div>`:'')+
-     '<div id="reply" aria-live="polite"></div>'+field('ask-text','你的问题',x?'先给我提示和追问，为什么这样判断？':selection?'帮我解释这一段':'',true)+mathPad('ask-text')+
+     '<div id="reply" aria-live="polite"></div>'+field('ask-text','你的问题','',true)+mathPad('ask-text')+
      consent((ctx.materialId?'本次问题、选区和当前原文段落':'本次问题与选区')+'及最近两轮问答','ask-consent')+
      tick('remember-ai','本次对话记住授权（关闭页面后失效）',allowedThreads.has(channel))+
      bar(bt('获取本地提示','send','',true),bt('查看错题','wrong'),bt('薄弱点','weakest'),bt('一周复习','week'))+
@@ -284,6 +284,7 @@ const Lux=(()=>{
    const state=$('assistant-state');
    get('ai/status').then(r=>state.textContent='DeepSeek · '+r.state).catch(()=>state.textContent='无法读取服务状态');
    $('ask-text').rows=3;
+   $('ask-text').placeholder=x?'先给我提示和追问，为什么这样判断？':selection||ctx.source?'帮我解释这一段':'请问我正在学什么，再帮我确定今天的学习目标。';
    $('ask-consent').checked=allowedThreads.has(channel);
    const sync=()=>{
      if(check('ask-consent')&&check('remember-ai'))allowedThreads.add(channel);else allowedThreads.delete(channel);
@@ -293,20 +294,20 @@ const Lux=(()=>{
    drawReply();
  }
  async function send(){
-   const q=val('ask-text');if(!q)throw Error('请先输入问题');
-   if(/^(?:请|帮我)?(?:打开|查看|显示|跳到).*错题/.test(q))return openWrong(q);if(/^(?:(?:打开|查看|显示).*薄弱|我(?:最近)?哪里最?薄弱)/.test(q))return weakest();if(/^(?:一周复习$|(?:帮我|给我)?(?:安排|制定|创建).*一周)/.test(q))return week();if(/存成|保存.*笔记/.test(q)&&reply)return add(reply);if(/^(?:请|帮我|给我|根据第.{1,4}章)?出[一二三四五六七八九十0-9]*道?.{0,3}题/.test(q)){const ch=q.match(/第[一二三四五六七八九十\d]+章/)?.[0];await catalog();const d=ch?docs.find(x=>x.chapter===ch):docs.find(x=>x.id===focus);if(!d)throw Error('找不到对应章节，请在资料库核对。');preselect=/十|10/.test(q)?'10':/三|3/.test(q)?'3':'5';return train(d.id)}
- if(doc&&ctx.materialId===doc.id&&/哪一?页|定位/.test(q)){const k=doc.points.find(x=>q.includes(x.name)||selection.includes(x.name));if(k){dlg.close();return jump(doc.sources.findIndex(s=>s.id===k.source))}if(!selection&&ctx.source){dlg.close();return jump(at)}}
+   const input=$('ask-text'),draft=input.value,q=draft.trim()||input.placeholder;
+   if(/^(?:请|帮我)?(?:打开|查看|显示|跳到)[^，。！？,!?]{0,15}错题(?:本)?[。！!]?$/.test(q))return openWrong(q);if(/^(?:(?:打开|查看|显示)(?:我的)?薄弱点|我(?:最近)?哪里最?薄弱)[？?。]?$/.test(q))return weakest();if(/^(?:一周复习|(?:帮我|给我)?(?:安排|制定|创建)(?:一个)?一周(?:的)?复习(?:计划)?)[。！!]?$/.test(q))return week();if(/^(?:请|帮我)?(?:把刚才的(?:回答|讲解))?(?:存成|保存为)(?:笔记|草稿)[。！!]?$/.test(q)&&reply)return add(reply);if(!ctx.low&&/^(?:请|帮我|给我|根据第.{1,4}章)?出(?:三|五|十|3|5|10)道(?:练习)?题[。！!]?$/.test(q)){const ch=q.match(/第[一二三四五六七八九十\d]+章/)?.[0];await catalog();const d=ch?docs.find(x=>x.chapter===ch):docs.find(x=>x.id===focus);if(!d)throw Error('找不到对应章节，请在资料库核对。');preselect=/十|10/.test(q)?'10':/三|3/.test(q)?'3':'5';return train(d.id)}
+ if(doc&&ctx.materialId===doc.id&&/(?:在哪一?页|定位到原文)[？?。]?$/.test(q)){const k=doc.points.find(x=>q.includes(x.name)||selection.includes(x.name));if(k){dlg.close();return jump(doc.sources.findIndex(s=>s.id===k.source))}if(!selection&&ctx.source){dlg.close();return jump(at)}}
 
    const rows=messages(),key=channel,consented=check('ask-consent');
    if(rows.at(-1)?.pending)return;
    if(selection.length+q.length+1>2000)throw Error('选区和问题合计请控制在 1999 字以内。');
    const item={question:q,pending:consented?'正在等待 DeepSeek 回复…':'正在查找本地提示…'};
-   const context=consented?rows.filter(m=>m.reply).slice(-2).map(m=>({q:m.question.slice(0,410),a:m.reply.slice(0,410)})):[];
+   const context=consented?rows.filter(m=>m.reply).slice(-2).map(m=>({q:m.question.slice(0,2000),a:m.reply.slice(0,2000)})):[];
    rows.push(item);threads.set(key,rows.slice(-5));drawReply();
    const consentBox=$('ask-consent'),button=dlg.querySelector('[data-lux=send]');
    consentBox.checked=allowedThreads.has(key);consentBox.disabled=true;$('remember-ai').disabled=true;
    try{
-     const result=await get('assistant',{...ctx,context,question:[selection,q].filter(Boolean).join('\n'),consent:consented,low:!!ctx.low||/为什么|解析|推导/.test(q)});
+     const result=await get('assistant',{...ctx,context,selection,question:q,consent:consented,low:!!ctx.low||/为什么|解析|推导/.test(q)});
      if(result.reply&&result.reply===rows.at(-2)?.reply){result.notice=[result.notice,'与上轮提示相同。可以改问具体哪一步，或回到原文核对。'].filter(Boolean).join(' ')}
      Object.assign(item,result);
    }catch(e){item.engine='请求失败';item.notice=e.message}
@@ -314,7 +315,7 @@ const Lux=(()=>{
      delete item.pending;consentBox.disabled=false;
      if(key===channel&&$('reply')){$('remember-ai').disabled=false;
        drawReply();
-       if($('ask-text').value.trim()===q)$('ask-text').value='';
+       if(item.reply&&input.isConnected&&input.value===draft)input.value='';
        $('assistant-state').textContent=item.engine==='DeepSeek'?'DeepSeek · 已收到回复':'本轮 · '+(item.engine||'请求失败');
      }
      button.textContent=consentBox.checked?'发送给 DeepSeek':'获取本地提示';

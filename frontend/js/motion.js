@@ -42,6 +42,8 @@ function setOverlay(id,open){
     overlayFocus.set(el,document.activeElement);
     el.inert=false;el.classList.add('on');
   }else{
+    if(id==='login-mask')el.querySelectorAll('input[type=password],#lg-pwd,#rs-rec').forEach(input=>input.value='');
+    if(id==='mask')el.querySelector('#security-editor')?.replaceChildren();
     el.classList.remove('on');el.inert=true;
     var trigger=overlayFocus.get(el);
     if(trigger&&trigger.isConnected&&trigger.getClientRects().length)trigger.focus({preventScroll:true});

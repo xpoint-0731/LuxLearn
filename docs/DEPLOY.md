@@ -1,5 +1,14 @@
 # 运维手册 · 未执行线上操作
 
+## v0.6.2 升级清单（已有 SQLite 服务）
+
+1. 先比对线上私有改动、管理员 UID 和实际数据路径。停写后将整套服务和数据完整备份，数据库、`private/`、`uploads/`、独立上传目录、环境文件与服务单元一起留存。先用副本验收，禁止在运行中的服务上原地解压。已使用 SQLite 的站点不需要再导入旧 JSON。
+2. 将源码解到独立版本目录，用 Python 3.11+ 建 `.venv`，运行 `.venv/bin/python -m pip install -r requirements.txt`。不要复制开发机环境。仅使用 `main.py --no-open`，不要在服务器运行 `demo.py`。`deploy/notes.service` 假设 `/srv/notes/current` 指向该目录。
+3. 对照 `deploy/env.example` 合并环境变量，**不要覆盖原环境文件**。`LUX_STORAGE_DIR` 指向经过核对的数据目录；自定义上传路径保留 `LUX_UPLOAD_DIR`。启动时自动新增 `upload_owners` 表，不清空旧库。旧商品图片仍按商品状态访问；未提交的旧图片须重新上传。铜板购实物图如由组员保管，须保留原 uploads，不随源码包发送。
+4. 服务器独立填写 `LUX_ADMIN_UID`（现有账号 UID，非昵称）、`DEEPSEEK_KEY`，设置 `LUX_REVIEW_AI=1` 和 `LUX_REVIEW_IMAGES=1`。图片转人工，非图片识别。只配置密钥不会自动开启审核。没有管理员时不要开放发布，否则待审内容无法处理。仅使用 HTTPS 时开启 `LUX_HTTPS=1`，保留原 `LUX_SESSION_COOKIE` 名称（默认 `lux_session`）。正式域名须固定，切换 IP 或域名需要重新登录。
+5. 确认 `/openapi.json` 版本为 0.6.2，`/api/v1/ai/status` 的 `reviewAI` 为 true。测试账号依次验证刷新保留登录、笔记与小组未授权转人工、授权后初筛、普通账号无管理权限、管理员放行及下架、图片下架不可公开访问、举报单条私信、已购学习包可读。设置密保和改密只用测试账号。生产密钥、短信历史、本机口令和真实用户资料均不应进入 Git。
+6. 按下文检查反向代理与回退。上线前仍须由站点负责人核实实际域名、隐私告知、内容管理、限流和费用策略；模拟支付不能处理真实资金。正式站管理员与本机星野同学无关。
+
 ## AI 与费用
 
 个人联调只在仓库外保存 `API.txt`，按授权仅向官方发送合成资料，不随交付包发出。普通启动脚本不会读取该文件。服务器由管理员独立设置 `DEEPSEEK_KEY`，不要把值写进 Git、前端或命令参数。模型 `deepseek-flash`，默认关闭思考，简答评语和复杂追问使用 low。普通 20 秒，长请求 60 秒，网络异常不重试。状态页仅代表最近一次请求，不是永久健康保证。计费口径上线前须重新核对 https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ 。

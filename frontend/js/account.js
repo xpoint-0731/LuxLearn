@@ -41,7 +41,7 @@ function renderMe(){
       document.getElementById('admin-entry').style.display='none';
     }
     document.getElementById('me-nick').textContent=d.nickName;
-    document.getElementById('me-id').textContent=(getUid().indexOf('p')===0)?'已登录账号':getUid();
+    document.getElementById('me-id').textContent='已登录账号';
     document.getElementById('me-points').textContent=d.points;
     document.getElementById('me-balance').textContent=d.balance;
     updateAccountLabel();
@@ -79,19 +79,19 @@ function renderMe(){
       document.getElementById('owned-count').textContent=owned.length;
       document.getElementById('stat-mine').textContent=mine.length;
       document.getElementById('stat-owned').textContent=owned.length;
-      document.getElementById('mine-list').innerHTML=mine.length?mine.map(function(n){
-        return (n.hasPractice?'<button class="lx-btn study-entry" data-lux="delivery" data-key="'+esc(n.id)+'">去练习</button>':'')+'<div class="row" onclick="goDetail(\''+n.id+'\')"><span>'+esc(n.title)+'</span>'+
-          '<span class="rt">'+(n.type==='sell'?'¥'+n.price+' · 已售'+n.sold:'互换')+' ›</span></div>';
-      }).join(''):'<div class="muted">还没有发布过笔记</div>';
-      document.getElementById('owned-list').innerHTML=owned.length?owned.map(function(n){
-        return (n.hasPractice?'<button class="lx-btn study-entry" data-lux="delivery" data-key="'+esc(n.id)+'">去练习</button>':'')+'<div class="row" onclick="goDetail(\''+n.id+'\')"><span>'+esc(n.title)+'</span><span class="rt">查看 ›</span></div>';
-      }).join(''):'<div class="muted">购买或互换到的笔记会出现在这里</div>';
+      function noteRow(n,owned){
+        const label=owned?'查看':n.type==='sell'?'¥'+n.price+' · 已售 '+n.sold:'互换';
+        const id=encodeURIComponent(n.id);
+        return `<div class="account-note"><button type="button" data-note="${id}"><span>${esc(n.title)}</span><small>${esc(label)} ›</small></button>${n.hasPractice?`<button class="lx-btn study-entry" data-lux="delivery" data-key="${esc(n.id).replaceAll('"','&quot;')}">去练习</button>`:''}</div>`;
+      }
+      document.getElementById('mine-list').innerHTML=mine.length?mine.map(n=>noteRow(n,false)).join(''):'<div class="muted">还没有发布过笔记</div>';
+      document.getElementById('owned-list').innerHTML=owned.length?owned.map(n=>noteRow(n,true)).join(''):'<div class="muted">购买或互换到的笔记会出现在这里</div>';
     });
   });
 }
 function withdraw(){
   if(!meCache||meCache.balance<=0)return toast('没有可提现余额');
-  showDialog('确认提现','将 ¥'+meCache.balance+' 提现到微信零钱（模拟操作）',
+  showDialog('确认提现','将 ¥'+meCache.balance+' 模拟结算到账，不涉及真实资金',
     [{t:'取消',c:'d-cancel'},{t:'确认',c:'d-ok',fn:function(){
       api('/api/me/'+getUid()+'/withdraw',{method:'POST'})
       .then(function(r){closeDialog();toast('提现已受理 ¥'+r.amount);renderMe();})

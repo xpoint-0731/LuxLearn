@@ -45,6 +45,70 @@ class Clarity(unittest.TestCase):
             **args,
         )["note"]
 
+    pairs = [
+        dict(question="place", answer="小松林"),
+        dict(question="dish", answer="雪花糕"),
+    ]
+
+    def test_question_recovery(self):
+        r = self.post(
+            self.a,
+            "auth/register",
+            name="密保测试",
+            pwd="synthetic",
+            answers=self.pairs,
+        )
+        self.assertIsNone(r["recover"])
+        with storage.sql() as c:
+            account = storage.read(c)["accounts"]["密保测试"]
+            self.assertNotIn("小松林", str(account))
+            self.assertNotIn("rec", account)
+        change = dict(name="密保测试", pwd="new-synthetic")
+        self.assertEqual(
+            self.b.post(
+                "/api/auth/reset", json=dict(**change, answers=self.pairs[:1])
+            ).status_code,
+            400,
+        )
+        self.post(self.b, "auth/reset", **change, answers=self.pairs[::-1])
+        self.assertFalse(self.a.get("/api/v1/session").json()["uid"])
+        self.assertEqual(self.post(self.a, "auth/pwd", **change)["uid"], r["uid"])
+
+    def test_recovery_change_and_limit(self):
+        path = "/api/v1/account/recovery"
+        self.assertEqual(
+            self.a.post(
+                path, json=dict(pwd="not-current", answers=self.pairs)
+            ).status_code,
+            400,
+        )
+        self.post(self.a, "v1/account/recovery", pwd="synthetic", answers=self.pairs)
+        with storage.sql() as c:
+            self.assertNotIn("rec", storage.read(c)["accounts"]["卖方"])
+        for status in [400] * 5 + [429]:
+            r = self.b.post(
+                "/api/auth/reset",
+                json=dict(name="卖方", pwd="synthetic2", rec="INVALID"),
+            )
+            self.assertEqual(r.status_code, status)
+        self.assertEqual(self.a.get("/api/v1/session").json()["uid"], self.uid)
+
+    def test_session_modes(self):
+        for remember in (True, False):
+            with patch.dict(os.environ, LUX_SESSION_COOKIE="demo_a"):
+                r = self.a.post(
+                    "/api/auth/pwd",
+                    json=dict(name="买方", pwd="synthetic", remember=remember),
+                )
+                header = r.headers["set-cookie"]
+                self.assertIn("HttpOnly", header)
+                self.assertEqual("Max-Age=604800" in header, remember)
+                session = self.a.get("/api/v1/session")
+                self.assertIn("no-store", session.headers["cache-control"])
+                self.assertEqual(session.json()["uid"], self.bid)
+            self.assertEqual(self.a.get("/api/v1/session").json()["uid"], self.uid)
+        self.assertEqual(self.a.post("/api/auth/code", json={}).status_code, 404)
+
     def test_legacy_label(self):
         d = learning.document(
             "Python",
@@ -165,7 +229,11 @@ class Clarity(unittest.TestCase):
                 with patch("backend.practice.random.randrange", return_value=offset):
                     q = self.post(self.a, "v1/practice", mid=mid, count=3)
                 with storage.sql() as c:
-                    items = json.loads(c.execute("select questions from papers where id=?", (q["id"],)).fetchone()[0])
+                    items = json.loads(
+                        c.execute(
+                            "select questions from papers where id=?", (q["id"],)
+                        ).fetchone()[0]
+                    )
                 self.assertEqual(len({x["kp"] for x in items}), 3)
                 self.assertEqual(len({x["template"] for x in items}), 3)
                 for x in items:
@@ -178,15 +246,23 @@ class Clarity(unittest.TestCase):
         for i in range(7):
             q = clarity.python_question(point, "单选", i, 1)
             self.assertEqual(q["template"], "repeat")
-            self.assertEqual(q["answer"], 'str: "' + str(i+2)*2 + '"')
+            self.assertEqual(q["answer"], 'str: "' + str(i + 2) * 2 + '"')
 
     def test_focused_templates(self):
-        q = self.post(self.a, "v1/practice", mid="python-demo", kp="ks1", count=3,kinds=["单选"])
+        q = self.post(
+            self.a, "v1/practice", mid="python-demo", kp="ks1", count=3, kinds=["单选"]
+        )
         with storage.sql() as c:
-            items = json.loads(c.execute("select questions from papers where id=?",(q["id"],)).fetchone()[0])
+            items = json.loads(
+                c.execute(
+                    "select questions from papers where id=?", (q["id"],)
+                ).fetchone()[0]
+            )
         self.assertEqual({x["kp"] for x in items}, {"ks1"})
         self.assertEqual({x["template"] for x in items}, {"join", "repeat", "rebind"})
-        q = self.post(self.a, "v1/practice", mid="python-demo", kp="ks2", count=3,kinds=["单选"])
+        q = self.post(
+            self.a, "v1/practice", mid="python-demo", kp="ks2", count=3, kinds=["单选"]
+        )
         self.assertEqual(len(q["questions"]), 1)
 
     def test_dispute(self):
@@ -275,7 +351,152 @@ class Clarity(unittest.TestCase):
                 question="再来一个",
                 consent=True,
             )
-            self.assertIn("上一轮", mock.call_args.args[1])
+            self.assertEqual(
+                mock.call_args.kwargs["dialogue"]["history"][0]["a"], "上一轮"
+            )
+
+    def test_exercise_code_consistency(self):
+        code = "```python\nfor i in range(3):\n    for j in range(2):\n        break\n    else:\n        print(i)\n```\n"
+        self.assertFalse(
+            clarity.coherent_exercise(code + "内外层 for 的 else 为什么不同？")
+        )
+        self.assertTrue(clarity.coherent_exercise(code + "内层 else 是否执行？"))
+        self.assertFalse(clarity.coherent_exercise("```python\nif x = 1:\n```"))
+
+    def test_dialogue_latest_turn_and_citations(self):
+        args = dict(
+            materialId="demo",
+            source="s1",
+            selection="背景题：是非题。我的回答：是",
+            question="别评价我，只举反例",
+            consent=True,
+            context=[dict(q="上次提问", a="上次解释")],
+        )
+        with patch(
+            "backend.provider.chat",
+            return_value=json.dumps(dict(reply="新例子", scope="extension")),
+        ) as model:
+            r = self.post(self.a, "v1/assistant", **args)
+            messages = model.call_args.args[0]
+            self.assertEqual(messages[-1], dict(role="user", content=args["question"]))
+            self.assertEqual(messages[-2], dict(role="assistant", content="上次解释"))
+            self.assertIn(args["selection"], messages[1]["content"])
+            self.assertIn("拓展", r["notice"])
+            self.assertFalse(r["source"])
+            model.return_value = json.dumps(
+                dict(
+                    reply="不可靠", scope="extension", source="s1", quote="不存在的引用"
+                )
+            )
+            self.assertNotEqual(
+                self.post(self.a, "v1/assistant", **args)["engine"], "DeepSeek"
+            )
+            self.assertEqual(
+                self.a.post(
+                    "/api/v1/assistant", json=dict(args, selection="字" * 2001)
+                ).status_code,
+                422,
+            )
+            self.assertEqual(model.call_count, 2)
+
+    def test_public_review_and_group_visibility(self):
+        with (
+            patch.dict(os.environ, LUX_REVIEW_AI="1", LUX_REVIEW_IMAGES="1"),
+            patch("backend.provider.ask", return_value={"risk": "pass"}) as ai,
+            patch("backend.app.OWNER_UID", self.bid),
+        ):
+            n = self.note(reviewConsent=True)
+            self.assertEqual(self.b.get("/api/notes").json()["notes"][0]["id"], n["id"])
+            g = self.post(
+                self.a, "groups", uid=self.uid, name="合成学习组", desc="群组介绍"
+            )["group"]
+            self.assertEqual(g["reviewState"], "pending")
+            self.assertNotIn(g["id"], str(self.a.get("/api/groups").json()))
+            ai.assert_called_once()
+            with patch("backend.app.UPLOAD_DIR", storage.DB.parent):
+                uploaded = self.a.post(
+                    "/api/upload",
+                    files={"f": ("review.png", b"synthetic", "image/png")},
+                ).json()["name"]
+                image_note = self.note(images=[uploaded], reviewConsent=True)
+                self.assertEqual(image_note["reviewState"], "pending")
+                guest = self.enterContext(TestClient(app))
+                for state, code in [("pending", 404), ("live", 200), ("hidden", 404)]:
+                    if state != "pending":
+                        self.post(
+                            self.b,
+                            "v1/moderation/note/" + image_note["id"],
+                            state=state,
+                            reason="图片复核",
+                        )
+                    self.assertEqual(guest.get("/up/" + uploaded).status_code, code)
+                    self.assertEqual(self.b.get("/up/" + uploaded).status_code, 200)
+            ai.return_value = {
+                "risk": "review",
+                "reason": "需核对",
+                "evidence": "学习组",
+            }
+            self.assertEqual(
+                self.post(
+                    self.a,
+                    "groups",
+                    uid=self.uid,
+                    name="另一学习组",
+                    reviewConsent=True,
+                )["group"]["reviewState"],
+                "pending",
+            )
+            path = "v1/moderation/group/" + g["id"]
+            self.assertEqual(
+                self.a.post(
+                    "/api/" + path, json=dict(state="live", reason="测试")
+                ).status_code,
+                403,
+            )
+            for state in ("live", "hidden", "live"):
+                self.post(self.b, path, state=state, reason="测试")
+                self.assertEqual(
+                    g["id"] in str(self.a.get("/api/groups").json()), state == "live"
+                )
+            self.assertEqual(self.a.get("/api/me/" + self.uid).json()["points"], 50)
+
+    def test_reported_message_only(self):
+        with (
+            patch("backend.app.OWNER_UID", self.uid),
+            patch("backend.provider.ask") as model,
+        ):
+            for text in ["未举报的消息", "测试举报内容"]:
+                self.post(self.a, "msg", uid=self.uid, toUid=self.bid, text=text)
+            route = "/api/msg/" + self.bid + "/" + self.uid
+            msgs = self.b.get(route).json()["msgs"]
+            mid = msgs[1]["id"]
+            self.post(
+                self.b,
+                "report",
+                type="message",
+                uid=self.bid,
+                targetId=mid,
+                reason="复核",
+            )
+            r = self.a.get("/api/reports?uid=" + self.uid).json()
+            self.assertNotIn("未举报的消息", str(r))
+            self.assertIn("测试举报内容", str(r))
+            self.assertEqual(
+                self.a.post(
+                    "/api/v1/moderation/message/" + msgs[0]["id"],
+                    json=dict(state="hidden", reason="复核"),
+                ).status_code,
+                404,
+            )
+            for state in ["hidden", "live"]:
+                self.post(
+                    self.a, "v1/moderation/message/" + mid, state=state, reason="复核"
+                )
+                for path in [route, "/api/msg/inbox/" + self.bid]:
+                    self.assertEqual(
+                        "测试举报内容" in str(self.b.get(path).json()), state == "live"
+                    )
+            model.assert_not_called()
 
     def test_plans(self):
         exam = (date.today() + timedelta(days=2)).isoformat()
