@@ -1,5 +1,5 @@
 [Unit]
-Description=LuxLearn v0.5
+Description=LuxLearn v0.6
 After=network.target
 [Service]
 User=notes

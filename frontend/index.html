@@ -8,10 +8,11 @@
   <!-- 修改下方带版本的资源时，更新 v，避免刷新后混用新旧文件。 -->
   <link rel="stylesheet" href="/assets/css/legacy.css?v=3bb8797041">
   <script defer src="/assets/js/motion.js?v=71f318f834"></script>
-  <link rel="stylesheet" href="/assets/css/lux.css?v=f6a6d1be93">
+  <link rel="stylesheet" href="/assets/css/lux.css?v=1053251202">
   <link rel="stylesheet" href="/assets/css/learning.css?v=7771372048">
   <link rel="stylesheet" href="/assets/css/mobile.css?v=6b23cc40cc" media="(max-width: 780px)">
-<link rel="stylesheet" href="/assets/css/refraction.css?v=ecae4742ab">
+<link rel="stylesheet" href="/assets/css/clarity.css?v=0ff2768be3">
+<link rel="stylesheet" href="/assets/css/refraction.css?v=ae0de8bccd">
 </head>
 <body>
 <a class="skip-link" href="#main-content">跳到主要内容</a>
@@ -24,7 +25,7 @@
       <div class="nav-label">复习</div>
       <button type="button" class="nav-link" data-view="page-workspace"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#grid"/></svg><span>工作台</span></button>
       <button type="button" class="nav-link" data-view="page-library"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#folder"/></svg><span>资料库</span></button>
-      <button type="button" class="nav-link" data-view="page-practice"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#pen"/></svg><span>练习与答疑</span></button>
+      <button type="button" class="nav-link" data-view="page-practice"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#pen"/></svg><span>练习中心</span></button>
       <button type="button" class="nav-link" data-view="page-groups"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#users"/></svg><span>学习小组</span></button>
       <div class="nav-label nav-label-market">集市</div>
       <button type="button" class="nav-link" data-view="page-home"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#store"/></svg><span>笔记市场</span></button>
@@ -62,7 +63,7 @@
     </article>
     <article class="block block-practice">
       <svg class="block-glyph icon" aria-hidden="true" focusable="false"><use href="/assets/icons.svg?v=328a9aa655#pen"/></svg>
-      <h3>练习与答疑</h3><p>按资料出题，追溯错因，查看知识光谱。</p>
+      <h3>练习中心</h3><p>按资料出题，追溯错因，查看知识光谱。</p>
       <button type="button" class="text-action" data-view="page-practice">查看练习 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#arrow"/></svg></button>
     </article>
     <article class="block block-market">
@@ -83,7 +84,6 @@
       <p id="study-light-stats"></p>
     </div>
   </section>
-  <div class="mobile-study-settings mobile-only"><button type="button" data-view="page-settings"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#settings"/></svg> 外观与 AI <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-right"/></svg></button></div>
   <div class="mobile-study-group">
     <button class="mobile-group" type="button" data-view="page-groups"><span class="mobile-group-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#users"/></svg></span><span><strong>学习小组</strong><span>找一起复习的同学</span></span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-right"/></svg></button>
   </div>
@@ -101,15 +101,17 @@
       <div class="mobile-market-controls">
         <button type="button" class="mobile-market-all" id="mobile-market-all">全部笔记</button>
         <div class="mobile-active-filters" id="mobile-active-filters" role="group" aria-label="已选筛选条件"></div>
+      <label class="medium-picker">交付方式 <select id="market-medium" aria-label="交付方式"><option value="">全部笔记</option><option value="digital">电子笔记</option><option value="paper">纸质笔记</option></select></label>
         <button type="button" class="mobile-filter-trigger" id="mobile-filter-trigger" aria-haspopup="dialog" aria-controls="mobile-filter-sheet"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#settings"/></svg>筛选</button>
       </div>
       <div class="mobile-market-extras" id="mobile-market-extras" hidden>
-        <div id="mobile-featured"></div>
+        <details id="rank-fold"><summary>热门推荐 · 查看榜单</summary>
         <section class="mobile-ranking" id="mobile-ranking" hidden aria-labelledby="mobile-ranking-title">
           <div class="mobile-feed-heading"><h2 id="mobile-ranking-title"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#trend"/></svg> 热门笔记</h2><button type="button" data-market-hot>看全部 <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#chevron-right"/></svg></button></div>
           <ol id="mobile-ranking-list"></ol>
-        </section>
+        </section></details>
       </div>
+
       <div class="market-heading"><h2 tabindex="-1">笔记列表</h2><span id="market-count" aria-live="polite"></span></div>
       <div id="msg-tip"></div><div id="note-list" aria-live="polite"></div>
     </div>
@@ -122,6 +124,7 @@
 <div class="page" id="page-publish">
   <div class="topbar"><span>发布笔记</span></div>
   <div class="card">
+    <label for="p-medium" class="label">交付方式</label><select class="input" id="p-medium" onchange="if(this.value==='paper')setType('sell')"><option value="digital">电子笔记</option><option value="paper">纸质笔记 · 单件线下交付</option></select>
     <div class="label">笔记标题</div>
     <div id="share-info" class="prism"></div><input class="input" id="p-title" placeholder="例：电子商务交易类型复习笔记">
     <div class="label">学科 / 年级</div>
@@ -161,6 +164,7 @@
     <input type="file" id="p-file" accept="image/*" style="display:none" onchange="uploadImg(this)">
     <button type="button" class="ai-btn attachment-button" onclick="document.getElementById('p-file').click()">添加图片</button>
   </div>
+  <div class="prism"><label class="lx-check" id="review-option" hidden><input type="checkbox" id="review-consent">允许将标题、简介、学科与年级发给 DeepSeek 初筛；不勾选将转人工复核。</label><p class="muted">请勿发布站外收款码、个人隐私或未经授权的资料。异常内容会进入人工复核。</p></div>
   <button class="btn" id="btn-pub" onclick="submitNote()">确认发布</button>
   <div class="footer-tip" style="padding-top:0">请只发布你有权分享的笔记。</div>
 </div>
@@ -172,10 +176,14 @@
     <div class="avatar"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#user"/></svg></div>
     <div>
       <div class="nick" id="me-nick"></div>
-      <div class="sub">ID：<span id="me-id"></span>（刷新不变，换设备才会变）</div>
+      <div class="sub">ID：<span id="me-id"></span></div>
     </div>
-    <button class="wbtn" onclick="changeNick()">改名</button>
+    <button class="wbtn" onclick="changeNick()">改名</button><button type="button" class="account-gear" data-view="page-settings" aria-label="设置与帮助"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#settings"/></svg>设置</button>
   </div>
+  <nav class="account-tools" aria-label="我的学习与设置">
+    <button data-view="page-library">私人资料库</button><button data-view="page-practice">练习中心</button><button data-lux="wrong">我的错题</button><button data-view="page-settings">外观与 AI</button><button data-lux="guide">使用指南</button>
+  </nav>
+  <h2 class="account-section">我的交易</h2>
   <div class="wallet">
     <div class="top">
       <div>
@@ -216,6 +224,7 @@
     <div class="sec">学习计划（<span id="plan-count"></span>）</div>
     <div id="plan-list"></div>
   </div>
+  <h2 class="account-section">账号与安全</h2>
   <button class="btn ghost" onclick="switchIdentity()">退出登录</button>
   <div class="card" id="admin-entry" style="display:none">
     <div class="sec">管理后台（仅管理员可见）</div>
@@ -368,7 +377,7 @@
 </div>
 
   <footer class="site-footer">
-    <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026086983号</a>
+    <span>知光 LuxLearn · 模拟交易</span>
   </footer>
 </main>
     <button class="mobile-publish mobile-only" type="button" aria-label="发布笔记"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=328a9aa655#plus"/></svg><span>发布</span></button>
@@ -385,6 +394,7 @@
   <form id="mobile-filter-form">
     <header class="mobile-filter-heading"><h2 id="mobile-filter-title">筛选笔记</h2><button type="button" id="mobile-filter-close" class="quiet-icon" aria-label="关闭筛选" autofocus>×</button></header>
     <div class="mobile-filter-fields">
+      <fieldset><legend>交付方式</legend><div class="mobile-filter-options" id="mobile-medium-options"></div></fieldset>
       <fieldset><legend>排序</legend><div class="mobile-filter-options" id="mobile-sort-options"></div></fieldset>
       <fieldset><legend>笔记分类</legend><div class="mobile-filter-options" id="mobile-track-options"></div></fieldset>
       <fieldset><legend>年级</legend><div class="mobile-filter-options" id="mobile-grade-options"></div></fieldset>
@@ -415,11 +425,11 @@
     <div class="auth-panes">
     <!-- 账号密码 -->
     <div class="auth-pane" id="lg-pane-pwd">
-      <input id="lg-name" aria-label="昵称" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="昵称（2-16 字）" maxlength="16">
-      <input id="lg-pwd" aria-label="密码" type="password" class="input" style="width:100%;margin-bottom:6px;box-sizing:border-box" placeholder="密码（至少 6 位）" maxlength="32">
+      <input id="lg-name" autocomplete="username" aria-label="昵称" class="input" style="width:100%;margin-bottom:10px;box-sizing:border-box" placeholder="昵称（2-16 字）" maxlength="16">
+      <input id="lg-pwd" autocomplete="current-password" onkeydown="if(event.key==='Enter'&&!event.isComposing)doPwdLogin()" aria-label="密码" type="password" class="input" style="width:100%;margin-bottom:6px;box-sizing:border-box" placeholder="密码（至少 6 位）" maxlength="32">
       <div id="lg-tip" class="auth-error" role="alert"></div>
-      <button class="btn primary" style="width:100%" onclick="doPwdLogin()">继续</button>
-      <p class="auth-hint">新昵称会创建一个账号。</p>
+      <button class="btn primary" style="width:100%" id="auth-submit" onclick="doPwdLogin()">登录</button>
+      <div class="auth-links"><button type="button" id="auth-mode" class="auth-link" onclick="authMode(document.getElementById('auth-submit').dataset.mode!=='register')">还没有账号？注册</button><button type="button" class="auth-link" id="pwd-toggle" onclick="const pw=document.getElementById('lg-pwd');pw.type=pw.type==='password'?'text':'password';this.textContent=pw.type==='password'?'显示密码':'隐藏密码'">显示密码</button></div>
       <div class="auth-links"><button type="button" class="auth-link" onclick="lgSwitch('reset')">忘记密码？</button></div>
     </div>
 
@@ -453,21 +463,23 @@
     </div>
 
     </div>
-    <div class="auth-links"><button type="button" class="auth-link" id="lg-sw" onclick="lgSwitch('phone')">用手机号验证码登录 ›</button></div>
+    <div class="auth-links"><button class="auth-link" id="guest-settings" type="button">外观设置</button><button type="button" class="auth-link" id="lg-sw" onclick="lgSwitch('phone')">用手机号验证码登录 ›</button></div>
   </div>
 </div>
 
-  <script defer src="/assets/js/core.js?v=bdf7ed87ca"></script>
-  <script defer src="/assets/js/shop-legacy.js?v=01d61b76ce"></script>
-  <script defer src="/assets/js/market.js?v=c6b4752bd0"></script>
+  <script defer src="/assets/js/core.js?v=088ccd4ec9"></script>
+  <script defer src="/assets/js/shop-legacy.js?v=5728802a35"></script>
+  <script defer src="/assets/js/market.js?v=4e84ca74c9"></script>
   <script defer src="/assets/js/study-legacy.js?v=7497965543"></script>
-  <script defer src="/assets/js/account.js?v=e6d6accd7a"></script>
-  <script defer src="/assets/js/community-legacy.js?v=90368325a0"></script>
+  <script defer src="/assets/js/account.js?v=0f31b04e47"></script>
+  <script defer src="/assets/js/community-legacy.js?v=384c43891e"></script>
   <script defer src="/assets/js/ai-legacy.js?v=7f92a8f27f"></script>
-  <script defer src="/assets/js/mobile.js?v=c714917647"></script>
+  <script defer src="/assets/js/mobile.js?v=3f52f2eab0"></script>
   <script defer src="/assets/js/study-light.js?v=29cebc5bb0"></script>
-  <script defer src="/assets/js/refraction.js?v=4f60179c9c"></script>
-  <script defer src="/assets/js/workspace.js?v=d01d052688"></script>
+  <script defer src="/assets/assets/prism/syntax.js?v=2e65c429d2"></script>
+  <script defer src="/assets/js/reading.js?v=341b0d5b57"></script>
+  <script defer src="/assets/js/refraction.js?v=6a25ddb3ea"></script>
+  <script defer src="/assets/js/workspace.js?v=95dd91bdf3"></script>
 <dialog id="lens" class="prism" aria-labelledby="lens-title"></dialog>
 </body>
 </html>

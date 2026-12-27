@@ -1,6 +1,7 @@
 """练习回归测试：用内存模拟整库读写，不读取业务数据，不连接模型。"""
 import json
 from copy import deepcopy
+from contextlib import nullcontext
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -32,6 +33,10 @@ class Practice(TestCase):
         self.db = storage._seed()
         self.enterContext(patch.object(app, 'load_db', side_effect=lambda: deepcopy(self.db)))
         self.enterContext(patch.object(app, 'save_db', side_effect=lambda db: setattr(self, 'db', deepcopy(db))))
+        # The v0.6 checkout reads and writes on the same transaction. Keep it in this fixture too.
+        self.enterContext(patch.object(storage, 'sql', side_effect=lambda *_: nullcontext()))
+        self.enterContext(patch.object(storage, 'read', side_effect=lambda _: app.load_db()))
+        self.enterContext(patch.object(storage, 'write', side_effect=lambda _, db: app.save_db(db)))
         self.model = self.enterContext(patch.object(app, '_ai_call_model', side_effect=TimeoutError))
 
     def purchase(self, material=EXAMPLE, intro=AD):

@@ -3,14 +3,14 @@ function startSwap(){
   var note=null;
   for(var i=0;i<notesCache.length;i++)if(notesCache[i].id===curNoteId){note=notesCache[i];break;}
   api('/api/notes?filter=mine&uid='+getUid()).then(function(d){
-    var mine=d.notes.filter(function(n){return n.id!==note.id;});
+    var mine=d.notes.filter(function(n){return n.id!==note.id&&n.medium!=='paper';});
     if(!mine.length){
       showDialog('没有可交换的笔记','互换需要用你自己发布的笔记来换，先去发布一条吧',
         [{t:'取消',c:'d-cancel'},{t:'去发布',c:'d-ok',fn:function(){closeDialog();showPage('page-publish');}}]);
       return;
     }
     showDialog('选择你用来交换的笔记','',[{t:'取消',c:'d-cancel'}],
-      mine.map(function(n){return '<button onclick="doSwap(\''+n.id+'\')">📄 '+esc(n.title)+'</button>';}).join(''),true);
+      mine.map(function(n){return '<button onclick="doSwap(\''+n.id+'\')">'+esc(n.title)+'</button>';}).join(''),true);
   });
 }
 function doSwap(myId){
@@ -34,7 +34,7 @@ function refreshMeThen(cb){
 function renderMe(){
   refreshMeThen(function(){
     var d=meCache;
-    if(getUid()===OWNER_UID){
+    if(d.admin){
       document.getElementById('admin-entry').style.display='block';
       renderAdmin();
     }else{
@@ -49,10 +49,10 @@ function renderMe(){
     document.getElementById('swap-list').innerHTML=d.swaps.length?d.swaps.map(function(s){
       var incoming=s.toUid===getUid();
       var line=incoming
-        ?'📥 '+esc(s.fromNick)+' 用「'+esc(s.fromTitle)+'」换我的「'+esc(s.toTitle)+'」'
-        :'📤 我用「'+esc(s.fromTitle)+'」换「'+esc(s.toTitle)+'」';
+        ?'收到 · '+esc(s.fromNick)+' 用「'+esc(s.fromTitle)+'」换我的「'+esc(s.toTitle)+'」'
+        :'发出 · 我用「'+esc(s.fromTitle)+'」换「'+esc(s.toTitle)+'」';
       var st=s.status==='pending'?'<span class="tag tag-swap">'+(incoming?'待我处理':'待对方确认')+'</span>':
-        (s.status==='done'?'<span class="tag tag-swap">✅ 已完成</span>':'<span class="tag tag-gray">已拒绝</span>');
+        (s.status==='done'?'<span class="tag tag-swap">已完成</span>':'<span class="tag tag-gray">已拒绝</span>');
       var ops=(s.status==='pending'&&incoming)
         ?'<span class="op ok" onclick="acceptSwap(\''+s.id+'\')">同意互换</span>'+
          '<span class="op no" onclick="rejectSwap(\''+s.id+'\')">拒绝</span>':'';
@@ -80,11 +80,11 @@ function renderMe(){
       document.getElementById('stat-mine').textContent=mine.length;
       document.getElementById('stat-owned').textContent=owned.length;
       document.getElementById('mine-list').innerHTML=mine.length?mine.map(function(n){
-        return '<div class="row" onclick="goDetail(\''+n.id+'\')"><span>'+esc(n.title)+'</span>'+
+        return (n.hasPractice?'<button class="lx-btn study-entry" data-lux="delivery" data-key="'+esc(n.id)+'">去练习</button>':'')+'<div class="row" onclick="goDetail(\''+n.id+'\')"><span>'+esc(n.title)+'</span>'+
           '<span class="rt">'+(n.type==='sell'?'¥'+n.price+' · 已售'+n.sold:'互换')+' ›</span></div>';
       }).join(''):'<div class="muted">还没有发布过笔记</div>';
       document.getElementById('owned-list').innerHTML=owned.length?owned.map(function(n){
-        return '<div class="row" onclick="goDetail(\''+n.id+'\')"><span>'+esc(n.title)+'</span><span class="rt">查看 ›</span></div>';
+        return (n.hasPractice?'<button class="lx-btn study-entry" data-lux="delivery" data-key="'+esc(n.id)+'">去练习</button>':'')+'<div class="row" onclick="goDetail(\''+n.id+'\')"><span>'+esc(n.title)+'</span><span class="rt">查看 ›</span></div>';
       }).join(''):'<div class="muted">购买或互换到的笔记会出现在这里</div>';
     });
   });
@@ -100,7 +100,7 @@ function withdraw(){
 }
 function acceptSwap(id){
   api('/api/swap/'+id+'/accept',{method:'POST',body:JSON.stringify({uid:getUid()})})
-  .then(function(){toast('互换成功');renderMe();}).catch(function(e){toast(e.message);});
+  .then(function(){const swap=meCache?.swaps.find(x=>x.id===id);toast('互换成功');refreshMeThen(()=>swap?Lux.delivered(swap.fromNote):renderMe());}).catch(function(e){toast(e.message);});
 }
 function rejectSwap(id){
   api('/api/swap/'+id+'/reject',{method:'POST',body:JSON.stringify({uid:getUid()})})

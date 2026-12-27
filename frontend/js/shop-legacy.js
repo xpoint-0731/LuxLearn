@@ -35,7 +35,7 @@ function renderShop(){
     d.onclick=(function(gid){return function(){shopDetail(gid);};})(g.id);
     d.innerHTML='<div class="pic" style="background:#fff;overflow:hidden">'+(g.img?'<img src="'+g.img+'" style="width:100%;height:100%;object-fit:contain">':g.emoji||'铜板')+'</div>'+
       '<div class="tx"><div class="nm">'+g.nm+'</div><div class="ds">'+g.ds+'</div>'+
-      '<div class="pr">¥'+g.yuan+' <span style="font-size:11px;color:#999;font-weight:400">· 铜板抵40%+余额</span></div></div>'+
+      '<div class="pr">¥'+g.yuan+' <span style="font-size:11px;color:#999;font-weight:400">· 当前可抵 ¥'+(Math.min(pts,Math.floor(g.price*MAX_COIN_RATIO))/COIN_PER_YUAN).toFixed(2)+'（上限 40%）</span></div></div>'+
       '<button class="buy" onclick="event.stopPropagation();shopDetail(\''+g.id+'\')">详情 ›</button>';
     box.appendChild(d);
   });

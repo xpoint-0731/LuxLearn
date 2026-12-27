@@ -196,7 +196,7 @@ def seed(password):
                     price=price,
                     author=NAMES[owner],
                     authorUid=uid,
-                    content="模拟学习包｜" + intro + "。含原文、解题步骤与易错提醒。",
+                    content=intro + "。含原文、解题步骤与易错提醒。",
                     images=[],
                     time=_today(),
                     views=86 - i * 8,
@@ -218,8 +218,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ai", action="store_true")
     parser.add_argument("--no-open", action="store_true")
+    parser.add_argument("--showcase", action="store_true", help="独立的 0.6.1 离线课堂实例")
     args = parser.parse_args()
-    location = ROOT / "storage" / "dev-meter"
+    if args.showcase and args.ai:
+        parser.error("课堂实例仅支持离线模式")
+    port = 32789 if args.showcase else 32787
+    location = ROOT / "storage" / ("showcase-061" if args.showcase else "dev-meter")
+    os.environ["LUX_ICP"] = ""
     os.environ.update(
         LUX_STORAGE_DIR=str(location),
         LUX_UPLOAD_DIR=str(location / "uploads"),
@@ -244,19 +249,26 @@ def main():
     if not 6 <= len(password) <= 32:
         raise SystemExit("演示口令文件无效。")
     seed(password)
+    # This role exists in the isolated classroom process only, never in main.py.
+    from backend import app as classroom, storage
+    with storage.sql() as c:
+        db=storage.read(c)
+        if c.execute("select 1 from imports where digest='demo-v051'").fetchone():
+            classroom.OWNER_UID=db['accounts'][classroom._acc_key(NAMES[2])]['uid']
+    print('仅本机演示：星野同学可在「我的账户」查看审核记录。',flush=True)
     print(
         "演示昵称："
         + " / ".join(NAMES)
-        + "。本机演示口令见 storage/dev-meter/classroom.txt。",
+        + f"。本机演示口令见 storage/{location.name}/classroom.txt。",
         flush=True,
     )
     print(
-        "仅限本机演示 | http://127.0.0.1:32787/ | "
+        f"仅限本机演示 | http://127.0.0.1:{port}/ | "
         + ("DeepSeek 已加载，使用前需授权" if args.ai else "离线模式"),
         flush=True,
     )
     server = uvicorn.Server if args.no_open else PreviewServer
-    server(uvicorn.Config(app, host="127.0.0.1", port=32787, access_log=False)).run()
+    server(uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False)).run()
 
 
 if __name__ == "__main__":

@@ -40,6 +40,27 @@ class Classroom(unittest.TestCase):
                 r = self.post("practice", mid=d["id"])
                 self.assertGreaterEqual(len(r["questions"]), 3)
 
+    def test_classroom_derivative_rotation(self):
+        self.login(demo.NAMES[1])
+        catalog = self.client.get("/api/v1/materials").json()
+        mid = catalog["published"]["classroom1"]
+        points = {k["id"]: k for k in self.client.get(f"/api/v1/knowledge/{mid}").json()}
+        covered = set()
+        for offset in range(28):
+            with patch("backend.practice.random.randrange", return_value=offset):
+                paper = self.post("practice", mid=mid, count=3, kinds=["单选", "判断", "填空", "简答", "计算"])
+            with storage.sql() as c:
+                items = json.loads(c.execute("select questions from papers where id=?", (paper["id"],)).fetchone()[0])
+            self.assertEqual(len({q["template"] for q in items}), 3)
+            self.assertEqual(len({q["kp"] for q in items}), 3)
+            for q in items:
+                covered.add(q["kp"])
+                self.assertEqual(q["source"], points[q["kp"]]["source"])
+                self.assertIn(q["quote"], demo.PACKS[0][4])
+                if q["options"]:
+                    self.assertEqual(q["options"].count(q["answer"]), 1)
+        self.assertEqual(covered, set(points))
+
     def test_exercises(self):
         for k in learning.fetch("test", "demo")["points"]:
             for level in (1, 2, 3):

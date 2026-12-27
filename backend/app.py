@@ -13,8 +13,10 @@ import uuid
 import hashlib
 from datetime import date as _date, datetime as _dts, timedelta as _td
 from fastapi import FastAPI, Body, UploadFile, File
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
+from html import escape as html_escape
 from fastapi.staticfiles import StaticFiles
+from .market_rules import listed, screen, moderate, expire
 from .config import BASE_DIR, FRONTEND_DIR, UPLOAD_DIR
 from .storage import load_db, save_db
 from .quiz_rules import has_evidence, scalar, study_lines
@@ -143,7 +145,7 @@ def _load_sms_conf():
 
 
 _load_sms_conf()
-OWNER_UID = "OWNER_UID_PLACEHOLDER"  # 平台管理员身份（可在「我的」进入管理后台）
+OWNER_UID = os.getenv("LUX_ADMIN_UID", "").strip() or None  # 平台管理员身份（可在「我的」进入管理后台）
 
 # 内容安全：敏感词过滤（覆盖黄赌毒、诈骗、灰产、代写等高风险词）
 SENSITIVE_WORDS = [
@@ -219,7 +221,7 @@ async def lifespan(app):
     storage.init()
     yield
 
-app = FastAPI(title="知光 LuxLearn",version="0.5.2",dependencies=[Depends(identity.identify)],lifespan=lifespan)
+app = FastAPI(title="知光 LuxLearn",version="0.6.1",dependencies=[Depends(identity.identify)],lifespan=lifespan)
 app.post('/api/auth/logout')(identity.signout)
 
 @app.get('/api/v1/session')
@@ -232,6 +234,11 @@ app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
 
 @app.get("/")
 def index():
+    icp = os.getenv("LUX_ICP", "").strip()
+    if icp:
+        page = (FRONTEND_DIR / "index.html").read_text("utf8")
+        link = f'<a href="https://beian.miit.gov.cn/" rel="noopener" target="_blank">{html_escape(icp)}</a>'
+        return HTMLResponse(page.replace('<span>知光 LuxLearn · 模拟交易</span>', link), headers={"Cache-Control": "no-store"})
     # no-cache：保证更新后用户刷新即可看见新版本
     return FileResponse(
         FRONTEND_DIR / "index.html",
@@ -277,6 +284,8 @@ def list_notes(kw: str = "", filter: str = "all", uid: str = "",
     db = load_db()
     out = []
     for n in db["notes"]:
+        if not listed(n):continue
+        if filter in ('paper','digital') and n.get('medium','digital')!=filter:continue
         if filter == "sell" and n["type"] != "sell":
             continue
         if filter == "swap" and n["type"] != "swap":
@@ -314,7 +323,7 @@ def list_notes(kw: str = "", filter: str = "all", uid: str = "",
 def hot_notes(limit: int = 6):
     """24h 热门笔记榜：按热度排序的 Top N。"""
     db = load_db()
-    arr = sorted(db["notes"], key=lambda n: -_heat(n))[:max(1, min(limit, 20))]
+    arr = sorted((n for n in db["notes"] if listed(n)), key=lambda n: -_heat(n))[:max(1, min(limit, 20))]
     return {"notes": [{"id": n["id"], "title": n["title"], "subject": n.get("subject", ""),
                        "type": n.get("type", "sell"), "price": n.get("price", 0),
                        "image": (n.get("images") or [None])[0],
@@ -360,18 +369,28 @@ def create_note(payload: dict = Body(...)):
     bad = _safe(note["title"]) or _safe(note["content"]) or _safe(material)
     if bad:
         return JSONResponse({"error": bad}, status_code=400)
-    if note_type == "sell" and note["price"] <= 0:
+    if note_type == "sell" and not 0 < note["price"] <= 99999:
         return JSONResponse({"error": "售卖笔记需填写正确价格"}, status_code=400)
     # 独立保存，避免在市场列表、搜索和小组接口中公开练习素材。标记区分旧版混合文本。
     note["hasPractice"] = bool(material)
-    if material:
-        db.setdefault("practiceTexts", {})[note["id"]] = material
     if payload.get('materialId'):
         from .learning import package
         package(db,uid,note,payload)
-    db["notes"].insert(0, note)
-    user["points"] += 10  # 发布奖励积分
-    save_db(db)
+    note['medium']='paper' if payload.get('medium')=='paper' else 'digital'
+    if note['medium']=='paper' and (note_type!='sell' or material or note.get('package')):
+        raise HTTPException(422,'纸质单件仅支持出售，请取消学习包并清空练习素材')
+    # Do not hold a write lock during a paid request, or save a stale marketplace snapshot afterwards.
+    report=screen(note,payload.get('reviewConsent') is True)
+    pack=db.get('packages',{}).get(note['id'])
+    with storage.sql(True) as c:
+        current=storage.read(c)
+        user=get_user(current,uid,payload.get('nickName',''))
+        if report:current['reports'].append(report)
+        if pack:current.setdefault('packages',{})[note['id']]=pack
+        if material:current.setdefault('practiceTexts',{})[note['id']]=material
+        current['notes'].insert(0,note)
+        if listed(note):user['points']+=10
+        storage.write(c,current)
     return {"ok": True, "note": note}
 
 
@@ -479,7 +498,7 @@ def group_notes(gid: str):
     if not g:
         return JSONResponse({"error": "小组不存在"}, status_code=404)
     members = set(g.get("members", []))
-    return {"notes": [n for n in db["notes"] if n.get("authorUid") in members]}
+    return {"notes": [n for n in db["notes"] if listed(n) and n.get("authorUid") in members]}
 
 
 @app.post("/api/groups")
@@ -505,13 +524,14 @@ def create_group(payload: dict = Body(...)):
 
 @app.post("/api/notes/{note_id}/view")
 def view_note(note_id: str):
-    db = load_db()
-    for n in db["notes"]:
-        if n["id"] == note_id:
-            n["views"] = n.get("views", 0) + 1
-            save_db(db)
-            return {"ok": True, "views": n["views"]}
-    return JSONResponse({"error": "not found"}, status_code=404)
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        for n in db["notes"]:
+            if n["id"] == note_id:
+                n["views"] = n.get("views", 0) + 1
+                storage.write(c,db)
+                return {"ok": True, "views": n["views"]}
+        return JSONResponse({"error": "not found"}, status_code=404)
 
 
 @app.post("/api/notes/{note_id}/buy")
@@ -519,88 +539,97 @@ def buy_note(note_id: str, payload: dict = Body(...)):
     """下单：生成一笔「待支付」交易记录，暂不入账、不交付。
     仅当确认支付（/api/transactions/{tid}/pay）后才完成结算与交付。
     后续接入真实微信支付时，payment 步骤替换为微信支付+分账即可。"""
-    db = load_db()
-    uid = payload.get("uid", "")
-    if not uid:
-        return JSONResponse({"error": "missing uid"}, status_code=400)
-    buyer = get_user(db, uid, payload.get("nickName", ""))
-    for n in db["notes"]:
-        if n["id"] == note_id:
-            if n["type"] != "sell":
-                return JSONResponse({"error": "该笔记仅支持互换"}, status_code=400)
-            if n["id"] in buyer["owned"]:
-                return JSONResponse({"error": "你已拥有这份笔记"}, status_code=400)
-            if n.get("authorUid") == uid:
-                return JSONResponse({"error": "不能购买自己发布的笔记"}, status_code=400)
-            # 已存在同笔待支付订单则直接复用，避免重复下单
-            for t in db["transactions"]:
-                if (t.get("type") == "buy" and t.get("aUid") == uid
-                        and t.get("noteId") == note_id and t.get("status") == "pending"):
-                    return {"ok": True, "tid": t["id"], "reuse": True,
-                            "amount": t["amount"], "fee": t["fee"], "income": t["income"]}
-            fee = round(n["price"] * FEE_RATE, 2)
-            income = round(n["price"] - fee, 2)
-            seller = get_user(db, n.get("authorUid", ""))
-            tx = {
-                "id": _uid(), "type": "buy",
-                "aUid": uid, "aNick": buyer["nickName"],
-                "bUid": n.get("authorUid", ""), "bNick": seller["nickName"],
-                "noteId": n["id"], "noteTitle": n["title"], "otherTitle": "",
-                "amount": n["price"], "fee": fee, "income": income,
-                "status": "pending", "createTime": _now(), "payTime": "", "doneTime": "",
-            }
-            db["transactions"].append(tx)
-            save_db(db)
-            return {"ok": True, "tid": tx["id"], "amount": n["price"], "fee": fee, "income": income}
-    return JSONResponse({"error": "not found"}, status_code=404)
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        uid = payload.get("uid", "")
+        if not uid:
+            return JSONResponse({"error": "missing uid"}, status_code=400)
+        expire(db)
+        buyer = get_user(db, uid, payload.get("nickName", ""))
+        for n in db["notes"]:
+            if n["id"] == note_id:
+                if not listed(n):raise HTTPException(409,'这份笔记暂不可购买')
+                if n.get('medium')=='paper' and any(t['noteId']==note_id and t['status']=='pending' and t['aUid']!=uid for t in db['transactions']):
+                    raise HTTPException(409,'该纸质笔记已被预订，未付款 15 分钟后释放')
+                if n["type"] != "sell":
+                    return JSONResponse({"error": "该笔记仅支持互换"}, status_code=400)
+                if n["id"] in buyer["owned"]:
+                    return JSONResponse({"error": "你已拥有这份笔记"}, status_code=400)
+                if n.get("authorUid") == uid:
+                    return JSONResponse({"error": "不能购买自己发布的笔记"}, status_code=400)
+                # 已存在同笔待支付订单则直接复用，避免重复下单
+                for t in db["transactions"]:
+                    if (t.get("type") == "buy" and t.get("aUid") == uid
+                            and t.get("noteId") == note_id and t.get("status") == "pending"):
+                        return {"ok": True, "tid": t["id"], "reuse": True,
+                                "amount": t["amount"], "fee": t["fee"], "income": t["income"]}
+                fee = round(n["price"] * FEE_RATE, 2)
+                income = round(n["price"] - fee, 2)
+                seller = get_user(db, n.get("authorUid", ""))
+                tx = {
+                    "id": _uid(), "type": "buy",
+                    "aUid": uid, "aNick": buyer["nickName"],
+                    "bUid": n.get("authorUid", ""), "bNick": seller["nickName"],
+                    "noteId": n["id"], "noteTitle": n["title"], "otherTitle": "",
+                    "amount": n["price"], "fee": fee, "income": income,
+                    "status": "pending", "createTime": _now(), "payTime": "", "doneTime": "",
+                }
+                if n.get('medium')=='paper':tx.update(medium='paper',expiresAt=time.time()+900)
+                db["transactions"].append(tx)
+                storage.write(c,db)
+                return {"ok": True, "tid": tx["id"], "amount": n["price"], "fee": fee, "income": income}
+        return JSONResponse({"error": "not found"}, status_code=404)
 
 
 @app.post("/api/transactions/{tid}/pay")
 def pay_transaction(tid: str, payload: dict = Body(...)):
     """确认支付（模拟）：完成结算——买家获得笔记、卖家余额入账（已扣平台抽成）、记录完成时间。"""
-    db = load_db()
-    uid = payload.get("uid", "")
-    for t in db["transactions"]:
-        if t["id"] == tid:
-            if t["type"] != "buy":
-                return JSONResponse({"error": "该交易类型不可支付"}, status_code=400)
-            if t["aUid"] != uid:
-                return JSONResponse({"error": "只有买家本人可以支付"}, status_code=403)
-            if t['status']=='completed':return {'ok':True,'reuse':True}
-            if t['status']!='pending':raise HTTPException(409,'订单已取消')
-            buyer = get_user(db, t["aUid"])
-            if t["noteId"] in buyer["owned"]:
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        uid = payload.get("uid", "")
+        for t in db["transactions"]:
+            if t["id"] == tid:
+                if t["type"] != "buy":
+                    return JSONResponse({"error": "该交易类型不可支付"}, status_code=400)
+                if t["aUid"] != uid:
+                    return JSONResponse({"error": "只有买家本人可以支付"}, status_code=403)
+                if t['status']=='completed':return {'ok':True,'reuse':True}
+                expire(db)
+                if t['status']!='pending':raise HTTPException(409,'订单已取消')
+                buyer = get_user(db, t["aUid"])
+                if t["noteId"] in buyer["owned"]:
+                    t["status"] = "completed"; t["payTime"] = _now(); t["doneTime"] = t["payTime"]
+                    storage.write(c,db)
+                    return {"ok": True, "reuse": True}
+                note = next((x for x in db["notes"] if x["id"] == t["noteId"]), None)
+                if not note or not listed(note):
+                    return JSONResponse({"error": "笔记不存在或已下架"}, status_code=404)
+                seller = get_user(db, t["bUid"])
+                buyer["owned"].append(t["noteId"])
+                seller["balance"] = round(seller["balance"] + t["income"], 2)
+                note["sold"] = note.get("sold", 0) + 1
                 t["status"] = "completed"; t["payTime"] = _now(); t["doneTime"] = t["payTime"]
-                save_db(db)
-                return {"ok": True, "reuse": True}
-            note = next((x for x in db["notes"] if x["id"] == t["noteId"]), None)
-            if not note:
-                return JSONResponse({"error": "笔记不存在或已下架"}, status_code=404)
-            seller = get_user(db, t["bUid"])
-            buyer["owned"].append(t["noteId"])
-            seller["balance"] = round(seller["balance"] + t["income"], 2)
-            note["sold"] = note.get("sold", 0) + 1
-            t["status"] = "completed"; t["payTime"] = _now(); t["doneTime"] = t["payTime"]
-            save_db(db)
-            return {"ok": True, "income": t["income"], "fee": t["fee"]}
-    return JSONResponse({"error": "not found"}, status_code=404)
+                storage.write(c,db)
+                return {"ok": True, "income": t["income"], "fee": t["fee"]}
+        return JSONResponse({"error": "not found"}, status_code=404)
 
 
 @app.post("/api/transactions/{tid}/cancel")
 def cancel_transaction(tid: str, payload: dict = Body(...)):
     """取消待支付订单：仅买家本人可取消，仅在 pending 状态有效。"""
-    db = load_db()
-    uid = payload.get("uid", "")
-    for t in db["transactions"]:
-        if t["id"] == tid:
-            if t["status"] != "pending":
-                return JSONResponse({"error": "该订单已支付或已取消，无法取消"}, status_code=400)
-            if t["aUid"] != uid:
-                return JSONResponse({"error": "只有买家本人可以取消"}, status_code=403)
-            t["status"] = "cancelled"; t["doneTime"] = _now()
-            save_db(db)
-            return {"ok": True}
-    return JSONResponse({"error": "not found"}, status_code=404)
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        uid = payload.get("uid", "")
+        for t in db["transactions"]:
+            if t["id"] == tid:
+                if t["status"] != "pending":
+                    return JSONResponse({"error": "该订单已支付或已取消，无法取消"}, status_code=400)
+                if t["aUid"] != uid:
+                    return JSONResponse({"error": "只有买家本人可以取消"}, status_code=403)
+                t["status"] = "cancelled"; t["doneTime"] = _now()
+                storage.write(c,db)
+                return {"ok": True}
+        return JSONResponse({"error": "not found"}, status_code=404)
 
 
 # ---------- 我的 ----------
@@ -618,6 +647,7 @@ def get_me(uid: str, nick: str = ""):
     user = get_user(db, uid, nick or None)
     my_swaps = [s for s in db["swaps"] if s["fromUid"] == uid or s["toUid"] == uid]
     my_swaps.sort(key=lambda s: s.get("time", ""), reverse=True)
+    expire(db)
     my_txs = [t for t in db["transactions"] if t.get("aUid") == uid or t.get("bUid") == uid]
     my_txs.sort(key=lambda t: t.get("createTime", ""), reverse=True)
     # 为每条交易标注当前用户的角色，便于前端展示「我是买家/卖家」
@@ -650,7 +680,7 @@ def get_me(uid: str, nick: str = ""):
         "swaps": my_swaps,
         "transactions": my_txs,
         "plans": my_plans,
-        "feeRate": FEE_RATE,
+        "feeRate": FEE_RATE, "admin": bool(OWNER_UID and uid==OWNER_UID), "reviewAI":os.getenv("LUX_REVIEW_AI")=="1",
     }
 
 
@@ -694,7 +724,7 @@ def create_swap(payload: dict = Body(...)):
     uid = payload.get("uid", "")
     from_note = payload.get("fromNote", "")
     to_note = payload.get("toNote", "")
-    notes = {n["id"]: n for n in db["notes"]}
+    notes = {n["id"]: n for n in db["notes"] if listed(n) and n.get("medium")!="paper"}
     if from_note not in notes or to_note not in notes:
         return JSONResponse({"error": "笔记不存在"}, status_code=404)
     fn, tn = notes[from_note], notes[to_note]
@@ -721,36 +751,37 @@ def create_swap(payload: dict = Body(...)):
 
 @app.post("/api/swap/{swap_id}/accept")
 def accept_swap(swap_id: str, payload: dict = Body(...)):
-    db = load_db()
-    uid = payload.get("uid", "")
-    for s in db["swaps"]:
-        if s["id"] == swap_id:
-            if s["status"] != "pending":
-                return JSONResponse({"error": "该请求已处理"}, status_code=400)
-            if s["toUid"] != uid:
-                return JSONResponse({"error": "只有笔记主人能接受互换"}, status_code=403)
-            if not {s['toNote'],s['fromNote']} <= {n['id'] for n in db['notes']}:raise HTTPException(409,'笔记已下架')
-            s["status"] = "done"
-            a = get_user(db, s["fromUid"])
-            b = get_user(db, s["toUid"])
-            if s["toNote"] not in a["owned"]:
-                a["owned"].append(s["toNote"])
-            if s["fromNote"] not in b["owned"]:
-                b["owned"].append(s["fromNote"])
-            # 互换完成，写入交易记录（以物易物，无金额）
-            tx = {
-                "id": _uid(), "type": "swap",
-                "aUid": s["fromUid"], "aNick": s["fromNick"],
-                "bUid": s["toUid"], "bNick": s["toAuthor"],
-                "noteId": s["fromNote"], "noteTitle": s["fromTitle"],
-                "otherTitle": s["toTitle"],
-                "amount": 0.0, "fee": 0.0, "income": 0.0,
-                "status": "completed", "createTime": _now(), "payTime": _now(), "doneTime": _now(),
-            }
-            db["transactions"].append(tx)
-            save_db(db)
-            return {"ok": True}
-    return JSONResponse({"error": "not found"}, status_code=404)
+    with storage.sql(True) as c:
+        db = storage.read(c)
+        uid = payload.get("uid", "")
+        for s in db["swaps"]:
+            if s["id"] == swap_id:
+                if s["status"] != "pending":
+                    return JSONResponse({"error": "该请求已处理"}, status_code=400)
+                if s["toUid"] != uid:
+                    return JSONResponse({"error": "只有笔记主人能接受互换"}, status_code=403)
+                if not {s['toNote'],s['fromNote']} <= {n['id'] for n in db['notes'] if listed(n) and n.get('medium')!='paper'}:raise HTTPException(409,'笔记已下架')
+                s["status"] = "done"
+                a = get_user(db, s["fromUid"])
+                b = get_user(db, s["toUid"])
+                if s["toNote"] not in a["owned"]:
+                    a["owned"].append(s["toNote"])
+                if s["fromNote"] not in b["owned"]:
+                    b["owned"].append(s["fromNote"])
+                # 互换完成，写入交易记录（以物易物，无金额）
+                tx = {
+                    "id": _uid(), "type": "swap",
+                    "aUid": s["fromUid"], "aNick": s["fromNick"],
+                    "bUid": s["toUid"], "bNick": s["toAuthor"],
+                    "noteId": s["fromNote"], "noteTitle": s["fromTitle"],
+                    "otherTitle": s["toTitle"], "otherNoteId": s["toNote"],
+                    "amount": 0.0, "fee": 0.0, "income": 0.0,
+                    "status": "completed", "createTime": _now(), "payTime": _now(), "doneTime": _now(),
+                }
+                db["transactions"].append(tx)
+                storage.write(c,db)
+                return {"ok": True}
+        return JSONResponse({"error": "not found"}, status_code=404)
 
 
 @app.post("/api/swap/{swap_id}/reject")
@@ -914,6 +945,9 @@ def send_msg(payload: dict = Body(...)):
     uid = payload.get("uid", "")
     to = payload.get("toUid", "")
     text = (payload.get("text") or "").strip()
+    if len(text)>500:raise HTTPException(422,'消息请控制在 500 字以内')
+    if any(w in text for w in ('代付验证码','提供银行卡密码','把验证码发给我','转账解冻','交保证金解冻')):
+        raise HTTPException(422,'这条消息涉及敏感凭据或可疑转账，请用站内交易')
     if not uid or not to or not text:
         return JSONResponse({"error": "消息不能为空"}, status_code=400)
     if to == uid:
@@ -999,6 +1033,7 @@ def report(payload: dict = Body(...)):
     reason = (payload.get("reason") or "").strip()
     if not uid or not tid or not reason:
         return JSONResponse({"error": "请填写举报理由"}, status_code=400)
+    if rtype not in ('note','user'):raise HTTPException(422,'请选择笔记或用户举报')
     db.setdefault("reports", [])
     db["reports"].append({
         "id": _uid(), "by": uid, "type": rtype, "target": tid,
@@ -1038,24 +1073,37 @@ def unblock(payload: dict = Body(...)):
 def list_reports(uid: str = ""):
     """仅管理员可查看举报列表。"""
     db = load_db()
-    if uid != OWNER_UID:
+    if not OWNER_UID or uid != OWNER_UID:
         return JSONResponse({"error": "无权限"}, status_code=403)
-    return {"reports": db.get("reports", []), "owner": OWNER_UID}
+    with storage.sql() as c:
+        for r in db['reports']:
+            if r['type']=='question' and not r['handled'] and r['target'].isdigit():
+                row=c.execute('select detail from attempts where owner=? and id=?',(r['by'],r['target'])).fetchone()
+                if row:
+                    x=json.loads(row[0]);r['item']={k:x[k] for k in ('stem','options','answer','explanation')}
+    return {"reports": db.get("reports", []), "owner": OWNER_UID,
+        "audit":db.get('audit',[])[-80:],
+        "listings":[{k:n[k] for k in ('id','title','content','images','reviewState') if k in n} for n in db['notes'] if n.get('reviewState') in ('hidden','pending') or any(r['type']=='note' and r['target']==n['id'] and not r['handled'] for r in db['reports'])]}
 
 
-@app.post("/api/notes/{note_id}/admin-delete")
-def admin_delete_note(note_id: str, payload: dict = Body(...)):
-    """管理员删除被举报的违规笔记。"""
-    db = load_db()
-    if payload.get("uid") != OWNER_UID:
-        return JSONResponse({"error": "无权限"}, status_code=403)
-    for i, n in enumerate(db["notes"]):
-        if n["id"] == note_id:
-            db.get("practiceTexts", {}).pop(note_id, None)
-            db["notes"].pop(i)
-            save_db(db)
-            return {"ok": True}
-    return JSONResponse({"error": "not found"}, status_code=404)
+@app.post('/api/v1/reports/{rid}/resolve')
+def resolve_feedback(request:Request,rid:str,p:dict):
+    from .practice import resolve_dispute
+    if not OWNER_UID or request.state.uid!=OWNER_UID:raise HTTPException(403,'无权限')
+    with storage.sql(True) as c:
+        resolve_dispute(c,storage.read(c),request.state.uid,rid,p.get('decision'),str(p.get('reason','')))
+    return {'ok':True}
+
+
+@app.post('/api/notes/{note_id}/admin-delete')
+@app.post('/api/notes/{note_id}/moderate')
+def admin_delete_note(note_id:str,request:Request,payload:dict=Body(...)):
+    if not OWNER_UID or request.state.uid!=OWNER_UID:raise HTTPException(403,'无权限')
+    db=load_db()
+    moderate(db,request.state.uid,note_id,payload.get('state','hidden'),str(payload.get('reason','举报复核下架')))
+    save_db(db)
+    return {'ok':True}
+
 
 # ---------- 知光学习助手 代理接口 ----------
 @app.get("/api/ai/status")

@@ -1,7 +1,7 @@
 /* 工作台导航、配色与工具入口。 */
 var pageNames={
   'page-workspace':['工作台','workspace'], 'page-library':['资料库','library'],
-  'page-practice':['练习与答疑','practice'], 'page-home':['笔记市场','market'],
+  'page-practice':['练习中心','practice'], 'page-home':['笔记市场','market'],
   'page-settings':['外观与 AI','settings'], 'page-publish':['发布笔记','publish'],
   'page-me':['我的账户','account'], 'page-msg':['消息','messages'],
   'page-tutor':['笔记练习','legacy-practice'], 'page-detail':['笔记详情','note'],
@@ -29,6 +29,7 @@ function openView(id){
 }
 function readRoute(){
   var token=location.hash.slice(1);
+  if(token==='legacy-practice'){token='practice';history.replaceState(null,'','#practice')}
   if(/^product\/[\w-]+$/.test(token)&&SHOP_GOODS.some(x=>x.id===token.slice(8))){shopDetail(token.slice(8));return;}
   if(/^note\/[\w-]+$/.test(token)){goDetail(token.slice(5));return;}
   var id=Object.keys(pageNames).find(function(k){return pageNames[k][1]===token&&k!=='page-detail'&&k!=='page-shop-detail';})||defaultView();
@@ -36,6 +37,7 @@ function readRoute(){
   showPage(id,false);
 }
 function applyTheme(value){
+  const picker=document.getElementById('theme-pick');if(picker)picker.value=value;
   var dark=value==='dark'||(value==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
   document.querySelector('.mobile-brand img').src='/assets/assets/favicon'+(dark?'-dark':'')+'.svg';
   document.documentElement.dataset.theme=dark?'dark':'light';
@@ -52,6 +54,7 @@ function applyTheme(value){
 }
 document.addEventListener('click',function(e){
   var button=e.target.closest('button');if(!button)return;
+  if(button.id==='guest-settings'){setOverlay('login-mask',false);openView('page-settings');return;}
   if(button.dataset.view){openView(button.dataset.view);return;}
   if(button.dataset.tool){showTool(button.dataset.tool);return;}
   if(button.dataset.note){goDetail(decodeURIComponent(button.dataset.note));return;}

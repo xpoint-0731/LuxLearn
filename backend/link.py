@@ -1,10 +1,14 @@
 """One local read grant per user; the raw credential is only shown when issued."""
 
-import secrets, time, json
-from fastapi import APIRouter, Request, HTTPException
-from .storage import sql, digest, dump, read
-from .learning import fetch, brief
+import json
+import secrets
+import time
+
+from fastapi import APIRouter, HTTPException, Request
+
+from .learning import brief, fetch
 from .practice import history, spectrum
+from .storage import digest, dump, read, sql
 from .tools import TOOLS
 
 router = APIRouter()
@@ -120,10 +124,10 @@ def schedule(request: Request, p: dict):
     lines = p.get("lines")
     if (
         not isinstance(lines, list)
-        or len(lines) != 7
+        or not 1 <= len(lines) <= 7
         or not all(isinstance(x, str) and 0 < len(x.strip()) <= 200 for x in lines)
     ):
-        raise HTTPException(422, "请按每天一行填写七天任务，每行不超过 200 字")
+        raise HTTPException(422, "请按每天一行填写 1–7 天任务，每行不超过 200 字")
     with sql(True) as c:
         for i, title in enumerate(lines):
             c.execute(
@@ -141,3 +145,74 @@ def mark(request: Request, tid: int):
         ).rowcount:
             raise HTTPException(404, "任务不存在")
     return {"ok": True}
+
+
+@router.post("/api/v1/plan-draft")
+def plan_draft(request: Request, p: dict):
+    from datetime import date
+
+    from .provider import ask, notice
+
+    uid = request.state.uid
+    d = fetch(uid, p.get("mid", "demo"))
+    try:
+        deadline = date.fromisoformat(p["exam"])
+        days = min(7, (deadline - date.today()).days)
+        minutes = p["minutes"]
+        if days < 1 or type(minutes) is not int or not 5 <= minutes <= 180:
+            raise ValueError()
+    except (TypeError, ValueError, KeyError):
+        raise HTTPException(422, "请填写未来的考试日期和每天 5–180 分钟的学习时间")
+    with sql() as c:
+        points = spectrum(c, uid, d)
+    if not points:
+        raise HTTPException(422, "请先为这份资料建立知识点")
+    points.sort(
+        key=lambda k: (
+            k["state"] != "待复习",
+            not k["total"],
+            k["right"] / max(1, k["total"]),
+        )
+    )
+    focus = [
+        {key: k[key] for key in ("name", "total", "right", "state")}
+        for k in points[:10]
+    ]
+    goal = str(p.get("goal", ""))[:160]
+    obj = ask(
+        '设计考前复习任务。输出 JSON {"lines":["任务"]}。给出指定天数，每天一条，单条不超过90字。每条写出一个所给知识点原名、具体动作和完成标准，不写日期或时长。不编造学习成绩。',
+        dump(dict(days=days, minutes=minutes, goal=goal, exam=p["exam"], points=focus)),
+        p.get("consent") is True,
+        1200,
+    )
+    lines = obj.get("lines") if isinstance(obj, dict) else None
+    ok = (
+        isinstance(lines, list)
+        and len(lines) == days
+        and all(
+            isinstance(s, str)
+            and 3 < len(s) <= 90
+            and "\n" not in s
+            and any(k["name"] in s for k in focus)
+            for s in lines
+        )
+        and len(set(lines)) == days
+    )
+    if not ok:
+        actions = [
+            "对照原文写出一个适用条件",
+            "独立做一道题，写出理由",
+            "换一个条件再试，比较两次结果",
+            "回看错题，写出容易忽略的一步",
+            "不看笔记复述核心结论",
+            "用反例检验一个判断",
+            "复盘一处错误并独立重做",
+        ]
+        lines = [
+            focus[i % len(focus)]["name"] + " · " + actions[i] for i in range(days)
+        ]
+    return dict(
+        engine="DeepSeek" if ok else "本地计划",
+        notice="" if ok else notice("模型草稿不符合计划要求，已按实际练习记录安排。"),
+        lines=[f"{minutes} 分钟 · {s}" for s in lines],
+    )

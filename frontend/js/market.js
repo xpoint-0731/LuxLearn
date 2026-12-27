@@ -7,7 +7,7 @@ function renderHome({entering=false}={}){
   var count=document.getElementById('market-count');
   var request=++marketRequest;
   var options=marketOptions;
-  var hasCriteria=Boolean(kw||options.grade||options.track||options.subject||options.filter);
+  var hasCriteria=Boolean(document.getElementById("market-medium").value||kw||options.grade||options.track||options.subject||options.filter);
   prepareMarketHighlights(!hasCriteria&&options.sort==='hot');
   // 导航只播切页动效；停在市场页搜索、筛选时再播结果动效。
   box.classList.toggle('animate-results',!entering);
@@ -16,7 +16,8 @@ function renderHome({entering=false}={}){
   return api('/api/notes?'+new URLSearchParams({kw:kw,filter:options.filter||'all',sort:options.sort||'latest',subject:options.subject,grade:options.grade,track:options.track}))
   .then(function(d){
     if(request!==marketRequest)return;
-    notesCache=d.notes||[];
+    const medium=document.getElementById('market-medium').value;
+    notesCache=(d.notes||[]).filter(n=>!medium||(n.medium||'digital')===medium);
     rememberMarketNoteOptions(notesCache);
     notesCache.forEach(function(n){marketNotes.set(n.id,n);});
     count.textContent=notesCache.length+' 份';
@@ -27,7 +28,7 @@ function renderHome({entering=false}={}){
     box.innerHTML=notesCache.map(function(n){
       var thumb=n.images&&n.images[0]?'<img alt="" loading="lazy" src="/up/'+encodeURIComponent(n.images[0])+'">':uiIcon('file')+'<span class="row-cover-subject">'+esc(n.subject||'笔记')+'</span>';
       var price=n.type==='sell'?'¥ '+esc(n.price):'可互换';
-      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><span class="row-kind">'+(n.type==='sell'?'出售':'互换')+'</span><strong>'+esc(n.title)+(n.package?' · 学习包':'')+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+'</span></button>';
+      return '<button type="button" class="market-row" data-note="'+encodeURIComponent(n.id)+'"><span class="row-cover">'+thumb+'</span><span class="row-data"><span class="row-kind">'+(n.medium==='paper'?'纸质':n.type==='sell'?'电子':'互换')+'</span><strong>'+esc(n.title)+(n.package?' · 学习包':'')+'</strong><span class="row-meta">'+[n.subject,n.grade,n.author].filter(Boolean).map(esc).join(' / ')+'</span></span><span class="row-price">'+price+(d.heat?.[n.id]!=null?'<small class="heat-line">'+uiIcon('flame')+' 热度 '+esc(d.heat[n.id])+'</small>':'')+'</span></button>';
     }).join('');
   }).catch(function(){
     if(request===marketRequest)box.innerHTML='<div class="market-empty"><strong>笔记加载失败</strong><button type="button" class="text-action" data-retry-market>重新加载 '+uiIcon('arrow')+'</button></div>';
@@ -38,7 +39,11 @@ let mobileMarketRequest=0;
 function prepareMarketHighlights(isDefault){
   const extras=document.getElementById('mobile-market-extras');
   const ranking=document.getElementById('mobile-ranking');
-  const featured=document.getElementById('mobile-featured');
+  const fold=document.getElementById('rank-fold');
+  const mobile=matchMedia('(max-width:780px)').matches;
+  const host=document.querySelector(mobile?'.market-stream':'.market-aside');
+  if(extras.parentElement!==host)host.insertBefore(extras,mobile?host.querySelector('.market-heading'):host.firstChild);
+  fold.open=!mobile;
   const list=document.getElementById('mobile-ranking-list');
   const request=++mobileMarketRequest;
   const show=isDefault;
@@ -48,11 +53,7 @@ function prepareMarketHighlights(isDefault){
   api('/api/hot-notes?limit=5').then(function(data){
     if(request!==mobileMarketRequest)return;
     const notes=data.notes||[];
-    const first=notes[0];
-    ranking.hidden=notes.length<2;
-    featured.innerHTML=first?'<button type="button" class="mobile-feature" data-note="'+encodeURIComponent(first.id)+'">'+
-      '<span class="mobile-feature-kicker">当前最热</span><strong>'+esc(first.title)+'</strong><span class="mobile-feature-course">'+
-      esc(first.subject||'笔记')+' · '+(first.type==='swap'?'可互换':'出售')+'</span>'+uiIcon('arrow')+'</button>':'';
+    ranking.hidden=extras.hidden=notes.length<2;
     list.innerHTML=notes.slice(0,3).map(function(note,i){
       return '<li><button type="button" data-note="'+encodeURIComponent(note.id)+'"><span class="mobile-rank-number" aria-hidden="true">'+(i+1)+
         '</span><span class="mobile-rank-title">'+esc(note.title)+'</span><span class="mobile-rank-heat">'+
@@ -61,12 +62,12 @@ function prepareMarketHighlights(isDefault){
     }).join('');
   }).catch(function(){
     if(request!==mobileMarketRequest)return;
-    ranking.hidden=true;featured.replaceChildren();list.replaceChildren();
+    ranking.hidden=extras.hidden=true;list.replaceChildren();
   });
 }
 
 /* 手机和桌面共用筛选状态与表单。 */
-const marketDefaults={sort:'hot',track:'',grade:'',subject:'',filter:''};
+const marketDefaults={medium:'',sort:'hot',track:'',grade:'',subject:'',filter:''};
 let marketOptions={...marketDefaults};
 const mobileFilterSheet=document.getElementById('mobile-filter-sheet');
 const mobileFilterForm=document.getElementById('mobile-filter-form');
@@ -74,6 +75,7 @@ const mobileFilterTrigger=document.getElementById('mobile-filter-trigger');
 const mobileActiveFilters=document.getElementById('mobile-active-filters');
 const optionsFromSelect=id=>new Map([...document.getElementById(id).options].filter(o=>o.value).map(o=>[o.value,o.textContent]));
 const marketFilterValues={
+  medium:optionsFromSelect('market-medium'),
   sort:new Map([['hot','热门'],['latest','时间']]),
   track:optionsFromSelect('p-track'),
   grade:optionsFromSelect('p-grade'),
@@ -88,9 +90,9 @@ function rememberMarketNoteOptions(notes){
 }
 function syncMobileFilterTags(){
   const tags=[];
-  for(const key of ['sort','track','grade','subject','filter']){
+  for(const key of ['sort','track','grade','subject','filter','medium']){
     const value=marketOptions[key];
-    if(!value)continue;
+    if(!value||(key==='medium'&&!matchMedia('(max-width:780px)').matches))continue;
     const title=marketFilterValues[key].get(value)||value;
     const tag=document.createElement('button');
     tag.type='button';tag.dataset.removeFilter=key;tag.className='mobile-filter-tag';
@@ -102,7 +104,7 @@ function syncMobileFilterTags(){
   mobileActiveFilters.replaceChildren(...tags);
 }
 function updateMobileFilters(options){
-  marketOptions=options;
+  marketOptions=options;document.getElementById('market-medium').value=options.medium||'';
   clearTimeout(marketDelay);
   syncMobileFilterTags();
   renderHome();
@@ -121,13 +123,15 @@ function renderMobileFilterFields(values){
   }
 }
 syncMobileFilterTags();
+document.getElementById('market-medium').onchange=e=>updateMobileFilters({...marketOptions,medium:e.target.value});
+matchMedia('(max-width:780px)').addEventListener('change',syncMobileFilterTags);
 mobileFilterTrigger.addEventListener('click',function(){
   renderMobileFilterFields(marketOptions);
   mobileFilterSheet.showModal();
 });
 document.getElementById('mobile-filter-close').addEventListener('click',()=>mobileFilterSheet.close());
 document.getElementById('mobile-filter-reset').addEventListener('click',function(){
-  renderMobileFilterFields({sort:'',track:'',grade:'',subject:'',filter:''});
+  renderMobileFilterFields({medium:'',sort:'',track:'',grade:'',subject:'',filter:''});
   this.focus();
 });
 mobileFilterSheet.addEventListener('click',function(e){if(e.target===mobileFilterSheet)mobileFilterSheet.close();});
@@ -139,7 +143,7 @@ mobileFilterForm.addEventListener('submit',function(e){
   updateMobileFilters(values);
 });
 document.getElementById('mobile-market-all').addEventListener('click',function(){
-  document.getElementById('kw').value='';
+  document.getElementById('kw').value='';document.getElementById('market-medium').value='';
   mobileActiveFilters.scrollLeft=0;
   updateMobileFilters({...marketDefaults});
 });
@@ -158,6 +162,7 @@ document.querySelector('[data-market-hot]').addEventListener('click',function(){
 
 /* ================= 发布 ================= */
 function setType(t){
+  if(t==='swap'&&document.getElementById('p-medium').value==='paper')return toast('纸质单件目前仅支持出售');
   curType=t;
   var sell=t==='sell';
   var sellBtn=document.getElementById('t-sell'),swapBtn=document.getElementById('t-swap');
@@ -203,23 +208,25 @@ function submitNote(){
   if(!content)return toast('请填写简介');
   if(curType==='sell'&&(!price||price<=0))return toast('请填写正确价格');
   const delivery=Lux.delivery();if(!delivery)return;
+  if(document.getElementById('p-medium').value==='paper'&&(delivery.materialId||document.getElementById('p-practice').value.trim()))return toast('纸质单件请取消学习包并清空练习素材');
   var btn=document.getElementById('btn-pub');
   btn.disabled=true;btn.textContent='发布中…';
   api('/api/notes',{method:'POST',body:JSON.stringify({
-    ...delivery,uid:getUid(),nickName:getNick(),title:title,content:content,
+    ...delivery,medium:document.getElementById('p-medium').value,reviewConsent:document.getElementById('review-consent').checked,uid:getUid(),nickName:getNick(),title:title,content:content,
     practiceText:document.getElementById('p-practice').value.trim(),
     subject:document.getElementById('p-subject').value,
     grade:document.getElementById('p-grade').value,
     track:document.getElementById('p-track').value,
     type:curType,price:curType==='sell'?price:0,images:pImages
-  })}).then(function(){
+  })}).then(function(r){
+    document.getElementById('review-consent').checked=false;document.getElementById('p-medium').value='digital';
     Lux.clear();document.getElementById('p-title').value='';
     document.getElementById('p-content').value='';
     document.getElementById('p-practice').value='';
     document.getElementById('p-price').value='';
     document.getElementById('p-track').value='';
     pImages=[];renderImgs();
-    toast('笔记已发布');
+    toast(r.note.reviewState==='pending'?'已提交人工复核，暂未公开':'笔记已发布');
     setTimeout(function(){showPage('page-home');},700);
   }).catch(function(e){toast(e.message);})
   .finally(function(){btn.disabled=false;btn.textContent='确认发布';});
@@ -244,30 +251,27 @@ function goDetail(id){
   var html='';
   if(note.images&&note.images.length){
     html+='<div class="d-imgs">'+note.images.map(function(img){
-      return '<img src="/up/'+img+'" onclick="window.open(\'/up/'+img+'\')">';
+      const src='/up/'+encodeURIComponent(img);
+      return '<a href="'+src+'" target="_blank" rel="noopener noreferrer"><img alt="笔记预览" src="'+src+'"></a>';
     }).join('')+'</div>';
   }else{
-    var sc=SUBJ_COLOR[note.subject]||SUBJ_COLOR['其他'];
-    html+='<div class="d-banner" style="background:linear-gradient(135deg,'+sc[0]+',#fff);color:'+sc[1]+'">'+
+    html+='<div class="d-banner">'+
       '<div style="font-size:22px;font-weight:700">'+esc(note.subject)+'笔记</div>'+
       '<div style="font-size:12px;opacity:.7;margin-top:4px">'+esc(note.grade)+'适用</div></div>';
   }
-  html+='<div class="card" style="margin-top:-14px;position:relative">'+
-    '<div><span class="tag '+(note.type==='sell'?'tag-sell':'tag-swap')+'">'+(note.type==='sell'?'出售':'互换')+'</span>'+
+  html+='<div class="card note-overview">'+
+    '<div><span class="tag tag-gray">'+(note.medium==='paper'?'纸质':'电子')+'</span><span class="tag '+(note.type==='sell'?'tag-sell':'tag-swap')+'">'+(note.type==='sell'?'出售':'互换')+'</span>'+
     '<span class="tag tag-gray">'+esc(note.subject)+'·'+esc(note.grade)+'</span></div>'+
     '<div class="ntitle" style="font-size:18px;margin-top:8px">'+esc(note.title)+'</div>'+
     '<div class="nmeta" style="margin-top:8px">'+note.time+' · '+note.views+'人看过'+(note.type==='sell'?' · 已售'+note.sold+'份':'')+'</div>'+
-    '<div class="detail-content">'+esc(note.content)+'</div>'+
-    (note.hasPractice==null?'':'<p class="muted">'+(note.hasPractice?'含练习素材，获取后可做题。':'未附练习素材，仅供阅读。')+'</p>')+'</div>';
+    '<div class="detail-content">'+esc(note.content.replace(/^模拟学习包｜/,''))+'</div>'+
+    (tradeWarning(note.content)?'<p class="trade-warning">'+esc(tradeWarning(note.content))+'</p>':'')+
+    (note.medium==='paper'?'<p>纸质单件 · 预订保留 15 分钟。模拟成交后自动下架，在订单中联系对方线下交付。</p>':note.package||note.hasPractice==null?'':'<p class="muted">'+(note.hasPractice?'含练习素材，获取后可做题。':'未附练习素材，仅供阅读。')+'</p>')+'</div>';
   html+='<div class="card author-card">'+
     '<div class="avatar2">'+uiIcon('user')+'</div>'+
     '<div style="flex:1"><div style="font-weight:600">'+esc(note.author)+'</div>'+
     '<div class="muted">笔记分享者</div></div>'+
-    (isOwner?'':'<button class="wbtn contact-button" onclick="contactAuthor()">联系作者</button>')+
-    '</div>';
-  if(!isOwner)html+='<div class="card" style="display:flex;align-items:center;gap:8px;color:var(--sub);font-size:14px">'+
-    '<span style="flex:1">遇到违规内容可举报，平台会处理</span>'+
-    '<span class="op" style="color:var(--red)" onclick="openReport(\'note\',\''+note.id+'\',\''+esc(note.title)+'\')">举报</span></div>';
+    (isOwner?'':'<button type="button" class="text-action" data-detail="report">举报</button>')+'</div>';
   if(isOwner)html+='<div class="card note-status">这是你发布的笔记'+
     '<div style="margin-top:8px"><span style="color:var(--red);font-weight:500;font-size:13px" onclick="delNote()">删除这条笔记</span></div></div>';
   else if(owned){
@@ -278,19 +282,28 @@ function goDetail(id){
     var planHtml='';
     if(myPlan){
       planHtml=myPlan.status==='done'
-        ?'<div style="margin-top:8px;font-size:13px">🎉 学习计划已完成，学有所成！</div>'
+        ?'<div style="margin-top:8px;font-size:13px">学习计划已完成，学有所成！</div>'
         :(myPlan.overdue
-          ?'<div style="margin-top:8px;font-size:13px;color:var(--red);font-weight:600">⏰ AI 督学：该计划已逾期 '+(-myPlan.daysLeft)+' 天，快去打卡！</div>'
-          :'<div style="margin-top:8px;font-size:13px">🎯 学习计划进行中：'+myPlan.passedCount+'/'+(myPlan.goal||3)+'，剩 '+myPlan.daysLeft+' 天</div>')+
-        '<div style="margin-top:6px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewPlan(\''+myPlan.id+'\')">查看计划 / 去打卡 ›</div>';
+          ?'<div style="margin-top:8px;font-size:13px;color:var(--red);font-weight:600">AI 督学：该计划已逾期 '+(-myPlan.daysLeft)+' 天，快去打卡！</div>'
+          :'<div style="margin-top:8px;font-size:13px">学习计划进行中：'+myPlan.passedCount+'/'+(myPlan.goal||3)+'，剩 '+myPlan.daysLeft+' 天</div>')+
+        '<div style="margin-top:6px;color:var(--brand-d);font-weight:500;font-size:13px" data-detail="viewPlan">查看计划 / 去打卡 ›</div>';
     }else{
-      planHtml='<div style="margin-top:8px;color:var(--brand-d);font-weight:600;font-size:13px" onclick="makePlan(\''+id+'\')">制定 7 天学习计划</div>';
+      planHtml='<div style="margin-top:8px;color:var(--brand-d);font-weight:600;font-size:13px" data-detail="makePlan">制定 7 天学习计划</div>';
     }
     html+='<div class="card note-status">你已获取这份笔记'+
-      (hasTx?'<div style="margin-top:8px;color:var(--brand-d);font-weight:500;font-size:13px" onclick="viewNoteTx(\''+id+'\')">查看交易</div>':'')+
+      (hasTx?'<div style="margin-top:8px;color:var(--brand-d);font-weight:500;font-size:13px" data-detail="viewNoteTx">查看交易</div>':'')+
       planHtml+'</div>';
   }
-  document.getElementById('detail-box').innerHTML=html;Lux.detail(note);
+  const box=document.getElementById('detail-box');box.innerHTML=html;
+  box.onclick=e=>{
+    const action=e.target.closest('[data-detail]')?.dataset.detail;
+    if(action==='report')openReport('note',note.id,note.title);
+    if(action==='viewPlan'&&myPlan)viewPlan(myPlan.id);
+    if(action==='makePlan')makePlan(id);
+    if(action==='viewNoteTx')viewNoteTx(id);
+  };
+  Lux.detail(note);
+  for(const img of document.querySelectorAll('#detail-box .d-imgs img'))checkTradeImage(img);
 
   var bar=document.getElementById('actbar');
   if(isOwner||owned){bar.style.display='none';}
@@ -341,7 +354,7 @@ function payTx(tid,noteId){
     body:JSON.stringify({uid:getUid(),nickName:getNick()})})
   .then(function(){
     closeDialog();toast('模拟购买已完成');
-    refreshMeThen(function(){if(marketNotes.get(noteId)?.package)openView('page-library');else openTx(tid);});
+    refreshMeThen(function(){if(txFind(tid)?.medium==='paper'||marketNotes.get(noteId)?.hasPractice===false)openTx(tid);else Lux.delivered(noteId);});
   }).catch(function(e){closeDialog();toast(e.message);});
 }
 function cancelTx(tid){
@@ -423,5 +436,24 @@ function openTx(tid){
     ops=[{t:'取消订单',c:'d-cancel',fn:function(){cancelTx(t.id);}},
          {t:'去支付',c:'d-ok',fn:function(){payTx(t.id,t.noteId);}}];
   }
+  if(t.medium==='paper'&&t.status==='completed'){
+    ops.push({t:t.role==='buyer'?'联系卖家':'联系买家',c:'d-ok',fn:()=>{closeDialog();openP2P(t.role==='buyer'?t.bUid:t.aUid,t.peer,t.noteId)}});
+  }else if(t.status==='completed'){
+    const nid=t.type==='buy'||t.role==='receiver'?t.noteId:t.otherNoteId;
+    ops.push({t:'查看学习资料',c:'d-ok',fn:()=>{closeDialog();nid?Lux.delivered(nid):openView('page-library')}});
+  }
   showDialog('交易详情',summary,ops,detail);
+}
+
+async function checkTradeImage(img){
+  const mark=document.createElement('small');mark.className='trade-warning';img.after(mark);
+  mark.textContent='图片未经核验，遇到收款码请勿扫码付款。';
+  if(!window.BarcodeDetector)return;
+  try{
+    await img.decode();
+    const rows=await new BarcodeDetector({formats:['qr_code']}).detect(img);
+    if(!rows.length){mark.remove();return}
+    const warnings=rows.map(row=>tradeWarning(row.rawValue)||'二维码目标未核实，请勿扫码付款。');
+    mark.textContent=warnings.join(' ');
+  }catch{/* Unsupported decoders retain the warning. */}
 }

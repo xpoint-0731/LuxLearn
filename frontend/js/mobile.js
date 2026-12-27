@@ -4,7 +4,7 @@ const mobileMainViews={
   'page-shop':'铜板购','page-home':'市场', 'page-workspace':'复习', 'page-msg':'消息', 'page-me':'我的'
 };
 const mobileParentViews={
-  'page-library':'page-workspace', 'page-practice':'page-workspace', 'page-settings':'page-workspace',
+  'page-library':'page-workspace', 'page-practice':'page-workspace', 'page-settings':'page-me',
   'page-tutor':'page-practice', 'page-detail':'page-home', 'page-publish':'page-home',
   'page-groups':'page-workspace', 'page-chat':'page-msg', 'page-users':'page-msg',
   'page-shop-detail':'page-shop'
@@ -16,7 +16,7 @@ function updateMobileView(id,name){
   while(mobileParentViews[tab])tab=mobileParentViews[tab];
   const isSubpage=Boolean(parent);
   const header=document.querySelector('.mobile-brand');
-  header.dataset.view=parent||'page-home';
+  header.dataset.view=id==='page-settings'&&!isSignedIn()?'page-home':parent||'page-home';
   header.classList.toggle('is-back',isSubpage);
   header.setAttribute('aria-label',isSubpage?'返回'+(pageNames[parent]?.[0]||'上一页'):'笔记市场');
   document.querySelector('.mobile-title').textContent=id==='page-home'?'知光笔记市场':(mobileMainViews[id]||name);

@@ -1,6 +1,5 @@
 /* ================= 身份 ================= */
 var UID_KEY='uid_v1', NICK_KEY='nick_v1';
-var OWNER_UID='OWNER_UID_PLACEHOLDER';  // 平台管理员身份：与此一致的账号可见「管理后台」
 function getUid(){
   var u=localStorage.getItem(UID_KEY);
   if(!u){u='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -17,6 +16,7 @@ function lgTipPh(t){document.getElementById('lg-tip-ph').textContent=t||'';}
 function lgTip2(t){document.getElementById('lg-tip2').textContent=t||'';}
 var authResize=null;
 function lgSwitch(m){
+  if(m==='pwd'||m==='reset')authMode(false);
   var overlay=document.getElementById('login-mask');
   var panes=overlay.querySelector('.auth-panes');
   var start=panes.getBoundingClientRect().height;
@@ -42,7 +42,7 @@ function _lgAfterLogin(r,isNew){
   setOverlay('login-mask',false);
   updateAccountLabel();
   if(document.getElementById('page-workspace').classList.contains('on')){loadStudyLight();Lux.plans()}
-  toast(isNew?'账号已创建':'已登录');
+  if(isNew)toast('账号已创建');
   Lux.mount(document.querySelector('.page.on').id);
   refreshMeThen(function(){
     refreshBadge();
@@ -57,20 +57,23 @@ function doPwdLogin(){
   if(pw.length<6){lgTip('密码至少 6 位');return;}
   lgTip('');
   lgOldUid=pendingOldUid||localStorage.getItem(UID_KEY)||'';
-  api('/api/auth/register',{method:'POST',body:JSON.stringify({name:nm,pwd:pw})})
-    .then(function(r){lgPending=r;document.getElementById('rec-code').textContent=r.recover;lgSwitch('rec');})
-    .catch(function(e){
-      if(e.message&&e.message.indexOf('已经被人用')>=0){
-        api('/api/auth/pwd',{method:'POST',body:JSON.stringify({name:nm,pwd:pw})})
-          .then(function(r){_lgAfterLogin(r,false);})
-          .catch(function(e2){lgTip(e2.message||'登录失败');});
-      }else lgTip(e.message||'出错了，再试一次');
-    });
+  const registering=document.getElementById('auth-submit').dataset.mode==='register';
+  const submit=document.getElementById('auth-submit');if(submit.disabled)return;submit.disabled=true;
+  api(registering?'/api/auth/register':'/api/auth/pwd',{method:'POST',body:JSON.stringify({name:nm,pwd:pw})})
+    .then(r=>{document.getElementById('lg-pwd').value='';if(!registering)return _lgAfterLogin(r,false);
+      lgPending=r;document.getElementById('rec-code').textContent=r.recover;lgSwitch('rec');})
+    .catch(e=>lgTip(e.message||'请稍后重试')).finally(()=>submit.disabled=false);
+}
+function authMode(register){
+  const b=document.getElementById('auth-submit');b.dataset.mode=register?'register':'login';b.textContent=register?'创建账号':'登录';
+  document.getElementById('login-heading').textContent=register?'注册知光':'登录知光';
+  document.getElementById('auth-mode').textContent=register?'已有账号？去登录':'还没有账号？注册';
+  document.getElementById('lg-pwd').autocomplete=register?'new-password':'current-password';lgTip('');
 }
 function lgRecDone(){
   if(!lgPending){lgSwitch('pwd');return;}
   var r=lgPending;lgPending=null;
-  _lgAfterLogin(r,true);
+  document.getElementById('rec-code').textContent='';_lgAfterLogin(r,true);Lux.welcome();
 }
 function doReset(){
   var nm=(document.getElementById('rs-name').value||'').trim();
@@ -130,7 +133,7 @@ function ensureLogin(){
   if(u&&u.indexOf('p')===0)return;            // 已登录（真账号）
   if(u&&u.indexOf('u')===0)pendingOldUid=u;   // ★ 暂存旧本机账号：登录/注册成功后自动合并数据
   if(u){localStorage.removeItem(UID_KEY);localStorage.removeItem(NICK_KEY);}  // 清掉旧模拟账号
-  lgSwitch('pwd');
+  const pwd=document.getElementById('lg-pwd');pwd.type='password';pwd.value='';document.getElementById('pwd-toggle').textContent='显示密码';lgSwitch('pwd');
   setOverlay('login-mask',true);
   document.getElementById('lg-name').focus({preventScroll:true});
 }

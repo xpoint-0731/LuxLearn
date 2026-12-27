@@ -141,7 +141,7 @@ function viewUserNotes(uid){
 
 /* ================= 内容安全：举报 / 拉黑 / 管理后台 ================= */
 function openReport(type,targetId,targetName){
-  showDialog('⚠ 举报', '举报对象：'+(type==='note'?'笔记《'+targetName+'》':'用户 '+targetName)+'\n请描述违规原因（如垃圾广告、不实信息、不当内容等）',
+  showDialog('举报', '举报对象：'+(type==='note'?'笔记《'+targetName+'》':'用户 '+targetName)+'\n请描述违规原因（如垃圾广告、不实信息、不当内容等）',
     [{t:'提交',c:'d-ok',fn:function(){
       var v=document.getElementById('report-reason').value.trim();
       if(!v){toast('请填写举报理由');return;}
@@ -160,27 +160,26 @@ function toggleBlock(uid,nick){
   .catch(function(e){toast(e.message);});
 }
 function renderAdmin(){
-  api('/api/reports?uid='+getUid()).then(function(d){
-    var box=document.getElementById('admin-box');
-    if(!d.reports.length){box.innerHTML='<div class="muted">暂无举报</div>';return;}
-    var order=d.reports.slice().reverse();
-    box.innerHTML=order.map(function(r){
-      var handled=r.handled?'<span class="tag tag-gray">已处理</span>':'<span class="tag tag-swap">待处理</span>';
-      var act=(r.type==='note'&&!r.handled)
-        ?'<span class="op no" onclick="adminDel(\''+r.target+'\')">删除该笔记</span>':'';
-      return '<div style="padding:10px 0;border-bottom:1px solid #f2f3f5">'+
-        '<div style="font-size:13px">['+(r.type==='note'?'笔记':'用户')+'] '+esc(r.target)+' '+handled+'</div>'+
-        '<div class="muted" style="font-size:12px;margin:3px 0">'+esc(r.reason)+' · '+r.time+'</div>'+act+'</div>';
-    }).join('');
-  }).catch(function(e){document.getElementById('admin-box').innerHTML='<div class="muted">'+e.message+'</div>';});
+  api('/api/reports?uid='+getUid()).then(d=>{
+    const box=document.getElementById('admin-box');
+    box.innerHTML=d.listings.map((n,i)=>`<article class="lx-panel"><small>${n.reviewState==='hidden'?'已下架':'待复核'} · ${esc(n.id)}</small><h3>${esc(n.title)}</h3><p>${esc(n.content)}</p>${(n.images||[]).map(v=>`<img width="80" alt="待审图片" src="/up/${encodeURIComponent(v)}">`).join('')}<div class="lx-bar"><button class="lx-btn" data-review="${i}" value="live">通过 / 恢复</button><button class="lx-btn" data-review="${i}" value="hidden">下架</button></div></article>`).join('')+
+      '<h3>反馈与举报</h3>'+d.reports.filter(r=>r.item).map(r=>`<article class="lx-panel"><pre class="lx-code">${esc(r.item.stem)}</pre><p>${r.item.options.map(esc).join(' / ')}</p><p>标答 ${esc(r.item.answer)} · ${esc(r.item.explanation)}</p><p>反馈：${esc(r.reason)}</p><div class="lx-bar"><button class="lx-btn" data-dispute="${encodeURIComponent(r.id)}" value="void">作废此题</button><button class="lx-btn" data-dispute="${encodeURIComponent(r.id)}" value="restore">恢复原判</button></div></article>`).join('')+d.reports.slice().reverse().map(r=>`<p>${esc(r.time)} · ${r.handled?'已处理':'待处理'} · ${esc(r.type)} ${esc(r.target)}：${esc(r.reason)}</p>`).join('')+
+      '<h3>处置记录</h3>'+d.audit.slice().reverse().map(r=>`<p>${esc(r.time)} · ${esc(r.actor)} · ${esc(r.target)} ${esc(r.before)} → ${esc(r.after)}：${esc(r.reason)}</p>`).join('');
+    for(const b of box.querySelectorAll('[data-dispute]'))b.onclick=async()=>{
+      const reason=await Reading.ask('复核题目','请填写复核理由，学生可见',true);if(!reason?.trim())return;
+      try{await api('/api/v1/reports/'+b.dataset.dispute+'/resolve',{method:'POST',body:JSON.stringify({decision:b.value,reason})});renderAdmin()}catch(e){toast(e.message)}
+    };
+    for(const b of box.querySelectorAll('[data-review]'))b.onclick=async()=>{
+      const n=d.listings[+b.dataset.review],reason=await Reading.ask('审核笔记',b.textContent+'「'+n.title+'」的理由（写入审核记录）',true);if(!reason?.trim())return;
+      try{await api('/api/notes/'+encodeURIComponent(n.id)+'/moderate',{method:'POST',body:JSON.stringify({uid:getUid(),state:b.value,reason})});renderAdmin()}catch(e){toast(e.message)}
+    };
+  }).catch(e=>document.getElementById('admin-box').textContent=e.message);
 }
-function adminDel(noteId){
-  showDialog('删除违规笔记','确认删除该被举报的笔记？',
-    [{t:'取消',c:'d-cancel'},{t:'删除',c:'d-ok',fn:function(){
-      api('/api/notes/'+noteId+'/admin-delete',{method:'POST',body:JSON.stringify({uid:getUid()})})
-      .then(function(){closeDialog();toast('已删除');renderAdmin();})
-      .catch(function(e){closeDialog();toast(e.message);});
-    }}]);
+function tradeWarning(text){
+  const urls=String(text).match(/(?:https?:\/\/|www\.)[^\s<>，。！；]+/gi)||[];
+  const hosts=urls.map(x=>{try{const u=new URL(x.startsWith('www.')?'https://'+x:x);return u.origin===location.origin&&!u.search?'':u.hostname}catch{return '目标不明'}}).filter(Boolean);
+  if(/二维码|收款码|扫码|转账|付款码|站外支付|私下支付/.test(text))return '请勿向陌生人扫码或转账。模拟交易不需要真实付款。';
+  return hosts.length?'外部链接：'+hosts.join('、')+'。请核实目标，勿在站外提交密码或付款。':'';
 }
 function openUserNote(id){
   for(var i=0;i<userNotesCache.length;i++){
@@ -225,7 +224,7 @@ function loadP2P(){
         '<div class="mava">'+(mine?'😎':'🎓')+'</div>'+
         '<div class="mbody">'+
           (mine?'':'<div class="mname">'+esc(m.fromNick)+'</div>')+
-          '<div class="msg">'+esc(m.text)+'</div>'+
+          '<div class="msg">'+esc(m.text)+'</div>'+(tradeWarning(m.text)?'<small class="trade-warning">'+esc(tradeWarning(m.text))+'</small>':'')+
           '<div class="mtime">'+m.ts+'</div>'+
         '</div></div>';
     }).join('');
@@ -237,11 +236,11 @@ function sendP2P(){
   var inp=document.getElementById('p2p-in');
   var t=inp.value.trim();
   if(!t||!chatPeer)return;
-  inp.value='';
+  if(tradeWarning(t)&&!confirm(tradeWarning(t)+' 继续发送？'))return;
   api('/api/msg',{method:'POST',body:JSON.stringify({
     uid:getUid(),nickName:getNick(),toUid:chatPeer.uid,toNick:chatPeer.nick,
     noteId:chatPeer.noteId,text:t
-  })}).then(loadP2P).catch(function(e){toast(e.message);});
+  })}).then(()=>{if(inp.value.trim()===t)inp.value='';loadP2P()}).catch(function(e){toast(e.message);});
 }
 function renderMsgPage(){
   api('/api/msg/inbox/'+getUid()).then(function(d){

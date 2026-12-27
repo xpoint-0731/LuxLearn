@@ -1,5 +1,6 @@
 """Locally authored application questions. Never remove random words from sources."""
 
+from .clarity import python_question, is_change
 import random
 import re
 
@@ -36,7 +37,7 @@ def calculus(key, level, i):
     if key == "rate":
         if level == 1:
             return (
-                f"小车在 t 秒时的位移为 s(t)={a}t²+{b} 米。第 {x} 秒末的瞬时速度是多少 m/s？",
+                f"小车在 t 秒时的位移为 $s(t)={a}t^2+{b}$ 米。第 {x} 秒末的瞬时速度是多少 m/s？",
                 2 * a * x,
                 f"差商为 {a}(2×{x}+h)，令 h 趋近 0 得 2×{a}×{x}。",
                 {
@@ -47,7 +48,7 @@ def calculus(key, level, i):
             )
         if level == 2:
             return (
-                f"曲线 y={a}x²+{b} 在 x={x} 处的切线与 y 轴交点的纵坐标是多少？",
+                f"曲线 $y={a}x^2+{b}$ 在 x={x} 处的切线与 y 轴交点的纵坐标是多少？",
                 b - a * x * x,
                 f"切线斜率为 {2 * a * x}，截距等于切点纵坐标 {a * x * x + b} 减去斜率乘 {x}。",
                 {
@@ -74,7 +75,7 @@ def calculus(key, level, i):
         expr = f"{c if c > 1 else ''}x^{n}" + (f"+{t}x" if t else "")
         if level == 3:
             return (
-                f"已知 f(x)=m·x^{n}+{t}x，曲线在 x={x} 处切线斜率为 {base + t}，求 m。",
+                f"已知 $f(x)=m\\cdot x^{n}+{t}x$，曲线在 x={x} 处切线斜率为 {base + t}，求 m。",
                 c,
                 f"f′({x})={n * x ** (n - 1)}m+{t}，先减去 {t}，再除以 {n * x ** (n - 1)}。",
                 {
@@ -84,11 +85,11 @@ def calculus(key, level, i):
                 },
             )
         return (
-            f"设 f(x)={expr}+{a + 1}，求 f′({x})。",
+            f"设 $f(x)={expr}+{a + 1}$，求 $f'({x})$。",
             base + t,
-            f"f′(x)={c * n}x^{n - 1}"
+            f"$f'(x)={c * n}x^{n - 1}"
             + (f"+{t}" if t else "")
-            + f"。常数项导数为 0，再代入 x={x}。",
+            + f"$。常数项导数为 0，再代入 x={x}。",
             {
                 base // n + t: "求导时漏乘原指数。",
                 base * x + t: "指数需要减一再代入。",
@@ -107,7 +108,7 @@ def calculus(key, level, i):
             du = 2 * x
             dv = 1
             first, second = du * v, u
-            stem = f"设 g(x)=(x²+{a})(x+{b})，求 g′({x})。"
+            stem = f"设 $g(x)=(x^2+{a})(x+{b})$，求 $g'({x})$。"
         else:
             return (
                 f"已知 g=uv，在 x={x} 处 g′={first + second}，u={u}，u′={du}，v={v}。求此处 v′。",
@@ -122,7 +123,7 @@ def calculus(key, level, i):
         return (
             stem,
             first + second,
-            f"(uv)′=u′v+uv′={du}×{v}+{u}×{dv}。",
+            f"$(uv)'=u'v+uv'={du}\\times {v}+{u}\\times {dv}$。",
             {
                 first: "只对第一个因子求了导。",
                 second: "漏掉了第一项 u′v。",
@@ -168,7 +169,7 @@ def calculus(key, level, i):
         if level > 1:
             stem = f"当 x<{x} 时 f(x)={a}x+{b}，否则 f(x)={a}x+m。"
             if level == 3:
-                stem = f"当 x<{x} 时 f(x)={a}x+{b}，否则 f(x)=(x−{x})²+{a}x+m。"
+                stem = f"当 x<{x} 时 f(x)={a}x+{b}，否则 $f(x)=(x-{x})^2+{a}x+m$。"
             val = b
         return (
             stem + f"若 f 在 x={x} 处可导，求 m。",
@@ -233,7 +234,7 @@ def concept(key, i):
             f"乘积法则中第二项 uv′ 为 0，第一项为 {a}u′({x})。",
         )
     return (
-        f"将曲线 y=x^{a} 整体向上平移 {x} 个单位。相同横坐标处的切线斜率怎样变化？",
+        f"将曲线 $y=x^{a}$ 整体向上平移 {x} 个单位。相同横坐标处的切线斜率怎样变化？",
         "不变",
         {
             f"增加 {x}": "增加的是纵坐标，不是斜率。",
@@ -244,12 +245,18 @@ def concept(key, i):
     )
 
 
-def local_question(k, kind, level, index, previous=""):
+def local_question(k, kind, level, index, previous="", template=None):
     quote = k["quote"]
     key = topic(quote)
+    if not key and (q:=python_question(k,kind,index,level,template)):
+        if not is_change(previous,q['stem']):return
+        if kind=='单选':random.shuffle(q['options'])
+        return q
+    category = f"{key}-{level}" if key else k["id"]
     opts = []
     feedback = {}
     if key and kind == "单选" and (level == 1 and index % 3 != 2) and not previous:
+        category = key + "-concept"
         stem, ans, feedback, why = concept(key, index)
         opts = [ans, *feedback]
         random.shuffle(opts)
@@ -300,6 +307,7 @@ def local_question(k, kind, level, index, previous=""):
     ):
         return
     return dict(
+        template=category,
         stem=stem,
         kind=kind,
         answer=ans,

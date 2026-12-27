@@ -1,14 +1,20 @@
 """Versioned, owner-scoped reading and publishing. PDFium is serialized per process."""
 
+import json
+import re
+import secrets
+import threading
 from contextlib import closing
-import re, json, secrets, threading
-from fastapi import APIRouter, Request, HTTPException, UploadFile, Response
+
+from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from .storage import sql, store_doc, load_db, dump, SHARE
+
+from .clarity import label, relabel
 from .config import STORAGE_DIR
-from .provider import ask, status, notice
 from .exercises import HINTS, topic
+from .provider import ask, notice, status
 from .quiz_rules import study_lines
+from .storage import SHARE, dump, load_db, sql, store_doc
 
 router = APIRouter()
 pdf_lock = threading.Lock()
@@ -78,7 +84,7 @@ def document(title, text, attrs, rows=None):
     points = [
         dict(
             id="k" + s["id"],
-            name=re.split("[：:。]", s["text"])[0][:20],
+            name=label(s["text"]),
             source=s["id"],
             quote=s["text"][:150],
             parent="",
@@ -89,18 +95,20 @@ def document(title, text, attrs, rows=None):
         k: str(attrs.get(k, "") or "")[:150]
         for k in ("grade", "tags", "chapter", "subject", "type")
     }
-    return dict(
-        id=secrets.token_hex(12),
-        version=1,
-        title=title[:120],
-        sources=sources,
-        points=points,
-        summary="",
-        supplement="",
-        practice="",
-        position=0,
-        favorite=False,
-        **fields,
+    return relabel(
+        dict(
+            id=secrets.token_hex(12),
+            version=1,
+            title=title[:120],
+            sources=sources,
+            points=points,
+            summary="",
+            supplement="",
+            practice="",
+            position=0,
+            favorite=False,
+            **fields,
+        )
     )
 
 
@@ -129,6 +137,18 @@ def legacy(uid):
 
 
 def fetch(uid, mid, v=0):
+    if mid == "python-demo":
+        d = document(
+            "Python · 读懂程序执行顺序",
+            "定义：字符串乘法表示重复，相加表示拼接；第二次赋值可能改变变量绑定的类型，不改变先前赋给其他变量的值。\n性质：逻辑与采用短路求值，左侧为假时不再执行右侧表达式。\n定义：循环控制中的 continue 跳过本轮，break 直接结束当前循环。",
+            {"subject": "计算机", "chapter": "Python 基础"},
+        )
+        d.update(
+            id=mid,
+            readonly=True,
+            summary='## 先看类型，再看运算\n\n```python\nx = 5\nx = "5"\ny = x * 2\n```\n\n`y` 是字符串 `"55"`。没有 `print` 就没有打印输出。\n\n## 判断执行顺序\n先判断 `and` 左侧是否为真；遇到循环时，把本轮跳过和整个循环中止分开记录。',
+        )
+        return d
     if mid == "demo":
         d = document(
             "高数 · 导数与连续性", SAMPLE, {"subject": "高等数学", "chapter": "第二章"}
@@ -168,7 +188,7 @@ def fetch(uid, mid, v=0):
             ).fetchone()
         if not row:
             raise HTTPException(404, "资料不存在或未授权")
-        return json.loads(row[0])
+        return relabel(json.loads(row[0]))
 
 
 def package(db, uid, note, p):
@@ -177,6 +197,18 @@ def package(db, uid, note, p):
         raise HTTPException(403, "只能分享自己的资料，且需要确认授权")
     if p.get("version") != d["version"]:
         raise HTTPException(409, "内容已更新，请重新预览")
+    from .app import _safe
+
+    if any(
+        _safe(str(part))
+        for part in (
+            d.get("summary"),
+            d.get("supplement"),
+            d.get("practice"),
+            *(s["text"] for s in d["sources"]),
+        )
+    ):
+        raise HTTPException(422, "交付内容触发本地审核规则，请核对后再发布")
     db.setdefault("packages", {})[note["id"]] = {"doc": d["id"], "v": d["version"]}
     note.update(
         package=True,
@@ -272,7 +304,9 @@ def get_material(request: Request, mid: str, v: int = 0):
 
 @router.get("/api/v1/sources/{mid}")
 def source(request: Request, mid: str, page: int = 0):
-    import pypdfium2 as pdf, io
+    import io
+
+    import pypdfium2 as pdf
 
     d = fetch(request.state.uid, mid)
     if not d.get("pdf"):
@@ -340,7 +374,9 @@ def checked(points, d):
         out.append(
             dict(
                 id=kid,
-                name=name,
+                name=label(quote)
+                if name in ("定义", "性质", "公式", "概念", "知识点")
+                else name,
                 quote=quote,
                 source=sid,
                 parent=str(x.get("parent", "")),
@@ -473,7 +509,7 @@ def organize(request: Request, mid: str, p: dict):
     if not text or len(text) > 20000:
         raise HTTPException(422, "请选择有效段落范围（含引用编号不超过 2 万字）")
     obj = ask(
-        '整理材料，输出 {title,subject,chapter,grade,tags:字符串,summary:Markdown重点、公式、易错点、复习建议,supplement:明确的课外补充,practice:例题及答案,description:商品简介,points:[{id:"ks1",source:"s1",quote:逐字摘录,name:知识点名,parent:上级知识点id或空串}]}。严格复制引用。',
+        '整理材料，输出 {title,subject,chapter,grade,tags:字符串,summary:Markdown重点、公式、易错点、复习建议,supplement:明确的课外补充,practice:例题及答案,description:商品简介,points:[{id:"ks1",source:"s1",quote:逐字摘录,name:知识点名,parent:上级知识点id或空串}]}。严格复制引用。用具体概念命名，禁止以定义、公式、性质为名；代码使用带缩进的 Markdown 围栏。',
         text,
         p.get("consent") is True,
         3200,
@@ -502,7 +538,7 @@ def organize(request: Request, mid: str, p: dict):
     pts = [
         dict(
             id="k" + s["id"],
-            name=re.split("[：:。]", s["text"])[0][:20],
+            name=label(s["text"]),
             quote=s["text"][:150],
             source=s["id"],
             parent="",
@@ -526,8 +562,8 @@ def organize(request: Request, mid: str, p: dict):
 
 @router.post("/api/v1/render")
 def render(p: dict):
-    from markdown_it import MarkdownIt
     from latex2mathml.converter import convert
+    from markdown_it import MarkdownIt
 
     text = str(p.get("text", ""))[:50000]
     formulas = []
@@ -549,7 +585,12 @@ def render(p: dict):
         except Exception:
             return m[0]
 
-    text = re.sub(r"\${1,2}([^$\n]{1,300})\${1,2}", math, text)
+    # Code spans, including dollar signs, are opaque to the formula renderer.
+    pieces = re.split(r"(```[\s\S]*?```|`[^`\n]*`)", text)
+    text = "".join(
+        t if i % 2 else re.sub(r"\${1,2}([^$\n]{1,300})\${1,2}", math, t)
+        for i, t in enumerate(pieces)
+    )
     result = (
         MarkdownIt("commonmark", {"html": False})
         .disable(["image", "link", "autolink"])
@@ -613,6 +654,23 @@ def assistant(request: Request, p: dict):
         )
         + "若用户要求提示，先给线索和追问，不给答案。",
     )
+    if action == "assistant" and p.get("consent") is True:
+        history = p.get("context", [])
+        if (
+            not isinstance(history, list)
+            or len(history) > 2
+            or not all(
+                isinstance(m, dict)
+                and all(
+                    isinstance(m.get(k), str) and len(m[k]) <= 420 for k in ("q", "a")
+                )
+                for m in history
+            )
+        ):
+            raise HTTPException(422, "追问上下文太长")
+        if history:
+            purpose += "针对最新追问解释不同之处，换一个具体例子，不重复上轮提示。历史对话仅供理解问题，不作原文依据。"
+            text += "\n前两轮对话：" + dump(history)
     obj = ask(
         purpose + " 输出 {reply:中文回答,source:依据编号,quote:原文逐字摘录}。",
         text + "\n问题：" + question,
@@ -649,10 +707,31 @@ def assistant(request: Request, p: dict):
     )
     if sources:
         s = next((x for x in sources if x["text"][:3] in question), sources[0])
+        hint = HINTS.get(topic(s["text"]))
+        if not hint:
+            hint = next(
+                (
+                    line
+                    for word, line in [
+                        (
+                            "字符串",
+                            "先看最后一次赋值有没有引号，再想想乘号表示数值乘法还是重复。题目问的是变量值，还是打印结果？",
+                        ),
+                        (
+                            "短路",
+                            "先单独求 and 左侧的结果。若它已经是假，还会对 0 取余吗？",
+                        ),
+                        (
+                            "循环",
+                            "列出每一轮的 i 和 s，遇到 continue 就跳到下一轮，遇到 break 就停止记录。",
+                        ),
+                    ]
+                    if word in s["text"]
+                ),
+                "先说清这段话的适用条件，再用一个反例检验结论。",
+            )
         return dict(
-            reply=HINTS.get(
-                topic(s["text"]), "先说清这段话的适用条件，再用一个反例检验结论。"
-            ),
+            reply=hint,
             engine="本地提示",
             notice=reason,
             quote=s["text"],
@@ -665,3 +744,23 @@ def assistant(request: Request, p: dict):
         engine="本地备用",
         notice=reason,
     )
+
+
+@router.post("/api/v1/formulas")
+def formulas(p: dict):
+    values = p.get("expressions")
+    if (
+        not isinstance(values, list)
+        or len(values) > 40
+        or not all(isinstance(x, str) and len(x) <= 304 for x in values)
+    ):
+        raise HTTPException(422, "每批最多排版 40 条公式")
+    result = []
+    for value in values:
+        html = render({"text": value})["html"].strip()
+        result.append(
+            html[3:-4]
+            if html.startswith("<p><math>") and html.endswith("</math></p>")
+            else ""
+        )
+    return {"html": result}

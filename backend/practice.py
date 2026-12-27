@@ -1,13 +1,20 @@
 """Evidence-bound practice. A paper is immutable after its first submission."""
 
-import json, time, re, random, secrets
+import json
+import random
+import re
+import secrets
+import time
 from datetime import date
-from fastapi import APIRouter, Request, HTTPException
-from .learning import fetch, ask
-from .provider import notice
+
+from fastapi import APIRouter, HTTPException, Request
+
+from .clarity import distinct_options, fingerprint, is_change, valid_code
 from .exercises import local_question
-from .storage import sql, read, write, dump
+from .learning import ask, fetch
+from .provider import notice
 from .quiz_rules import scalar
+from .storage import dump, read, sql, write
 from .study_light import record_quiz_day
 
 router = APIRouter()
@@ -70,7 +77,7 @@ def ai_questions(pts, kinds, level, count, previous, consent):
         + str(level)
         + "/3的"
         + ",".join(kinds)
-        + "题。输出 {questions:[{kp:知识点id,kind:题型,stem:题干,options:字符串数组,answer:字符串,explanation:解析,quote:逐字摘录}]}。单选和判断的答案为选项全文；计算只给单值。考查理解、应用和推理，题干条件完整。禁用原文挖空、背句、猜词。单选四个不同且有迷惑性的同类选项，判断仅正确/错误，计算和填空只收单个数字答案，简答列评分点。解析须给推理步骤。按指定知识点出题，变式必须改变条件或数值。"
+        + "题。输出 {questions:[{kp:知识点id,kind:题型,stem:题干,options:字符串数组,answer:字符串,explanation:解析,quote:逐字摘录}]}。单选和判断的答案为选项全文；计算只给单值。考查理解、应用和推理，题干条件完整。禁用原文挖空、背句、猜词。单选四个不同且有迷惑性的同类选项，判断仅正确/错误，计算和填空只收单个数字答案，简答列评分点。解析须给推理步骤。按指定知识点出题，变式必须改变条件或数值。代码题必须把程序独立放入 ```python 换行代码换行``` 围栏，保留缩进。没有 print 不得问打印结果。单选须有且仅有一个正确答案，所有选项格式一致，禁止包含解析、同义答案和选项编号。数学公式用 $...$。"
     )
     selected = []
     size = 0
@@ -113,8 +120,9 @@ def ai_questions(pts, kinds, level, count, previous, consent):
             )
             or q["quote"] not in k["quote"]
             or len(q["quote"]) < 4
-            or q["stem"] == previous
-            or any(x["stem"] == q["stem"] for x in out)
+            or not valid_code(q["stem"])
+            or not is_change(previous, q["stem"])
+            or any(fingerprint(x["stem"]) == fingerprint(q["stem"]) for x in out)
         ):
             continue
         if q["kind"] in ("单选", "判断"):
@@ -122,7 +130,7 @@ def ai_questions(pts, kinds, level, count, previous, consent):
                 not isinstance(opts, list)
                 or not all(isinstance(x, str) for x in opts)
                 or any(not x.strip() for x in opts)
-                or len(opts) != len(set(x.strip() for x in opts))
+                or not distinct_options(opts)
                 or (q["kind"] == "单选" and len(opts) != 4)
                 or (q["kind"] == "判断" and set(opts) != {"正确", "错误"})
                 or q["answer"] not in opts
@@ -153,10 +161,15 @@ def generate(request: Request, p: dict):
     ):
         raise HTTPException(422, "请检查练习设置")
     previous = ""
+    family_stems = set()
     old = None
     kp = p.get("kp")
     items = []
+    if p.get("variant") and not p.get("retry"):
+        raise HTTPException(422, "变式须从已答错的题目发起")
     if p.get("retry"):
+        if type(p["retry"]) is not int:
+            raise HTTPException(422, "作答编号不正确")
         with sql() as c:
             row = c.execute(
                 "select detail from attempts where id=? and owner=? and doc=?",
@@ -165,9 +178,24 @@ def generate(request: Request, p: dict):
         if not row:
             raise HTTPException(404, "未找到作答记录")
         old = json.loads(row[0])
+        if old.get("correct") is not False:
+            raise HTTPException(422, "请从有效错题发起验证")
         kp = old["kp"]
         previous = old["stem"]
         count = 1
+        if p.get("variant"):
+            # Compare with the root and all submitted siblings, even when retrying a failed variant.
+            root = old.get("rootAttempt") or p["retry"]
+            with sql() as c:
+                family_stems = {
+                    r[0]
+                    for r in c.execute(
+                        """select json_extract(detail,'$.stem') from attempts
+                           where owner=? and doc=? and kp=?
+                           and (id=? or json_extract(detail,'$.rootAttempt')=?)""",
+                        (uid, mid, kp, root, root),
+                    )
+                }
         if not p.get("variant"):
             items = [
                 {
@@ -193,8 +221,20 @@ def generate(request: Request, p: dict):
         kinds = [old["kind"]]
         if items:
             items[0].update(engine="错题重做", feedback=old.get("feedback", {}))
+    if old and not any(
+        k["source"] == old["source"] and old["quote"] in k["quote"] for k in pts
+    ):
+        raise HTTPException(409, "原知识点或引用已更新，请回到原文重新练习。")
+
+    def unused(stem):
+        return all(is_change(seen, stem) for seen in family_stems)
+
     if not items and p.get("consent") is True:
-        items = ai_questions(pts, kinds, level, count, previous, True)
+        items = [
+            q
+            for q in ai_questions(pts, kinds, level, count, previous, True)
+            if unused(q["stem"])
+        ]
         for q in items:
             q["engine"] = "DeepSeek"
         if len(items) < count:
@@ -204,29 +244,69 @@ def generate(request: Request, p: dict):
                 else "没有收到通过质量与原文核对的题目。"
             )
     offset = random.randrange(28)
-    if len(items) < count:
-        for i in range(max(32, len(pts) * len(kinds)) * count):
-            k = pts[i % len(pts)]
-            kind = kinds[(i % len(pts) + i // len(pts)) % len(kinds)]
-            q = local_question(
-                k, kind, level, offset + i % len(pts) + i // len(pts), previous
-            )
-            if q and not any(
-                x["stem"].split(" 有同学")[0].removesuffix("（填一个数）")
-                == q["stem"].split(" 有同学")[0].removesuffix("（填一个数）")
-                for x in items
-            ):
-                q["engine"] = "本地题库"
-                items.append(q)
+    # One pass per point before repeating. Rank alternatives within each point,
+    # not across the whole document: even long imports stay bounded.
+    if len(pts) > count and not old:
+        # Keep the introductory point; rotate the rest instead of always
+        # omitting the last chapters in a short exercise.
+        split = 1 + offset % (len(pts) - 1)
+        pts = pts[:1] + pts[split:] + pts[1:split]
+    used_points = {q["kp"] for q in items}
+    used_templates = set()
+    seen = {fingerprint(q["stem"]) for q in items}
+    for cycle in range(count):
+        if len(items) >= count:
+            break
+        start_size = len(items)
+        for pos, k in enumerate(pts):
+            if not cycle and k["id"] in used_points:
+                continue
+            candidates = {}
+            for step in range(32 if old else max(12, 3 * len(kinds))):
+                idx = offset + pos + cycle + (step if old else step // len(kinds))
+                kind = kinds[(pos + cycle + step) % len(kinds)]
+                q = local_question(k, kind, level, idx, previous,
+                                   old.get("template") if old else None)
+                if not q or not unused(q["stem"]) or fingerprint(q["stem"]) in seen:
+                    continue
+                category = q["template"]
+                if category in used_templates and count == 3:
+                    continue
+                candidates.setdefault(category, q)
+                if category not in used_templates:
+                    break
+            if not candidates:
+                continue
+            q = min(candidates.values(), key=lambda v: v["template"] in used_templates)
+            seen.add(fingerprint(q["stem"]))
+            used_templates.add(q["template"])
+            q["engine"] = "本地题库"
+            items.append(q)
             if len(items) == count:
                 break
+        if len(items) == start_size and cycle:
+            break
+    if not items and old:
+        raise HTTPException(
+            422,
+            msg
+            + "未找到条件确实不同的变式，原题仍保留。可尝试授权 AI 或补充同一知识点的例题。",
+        )
     if not items:
         raise HTTPException(
             422, msg + "当前资料不足以生成这种题型，请改选简答或补充例题。"
         )
     engine = " + ".join(dict.fromkeys(q["engine"] for q in items))
     for i, q in enumerate(items):
-        q.update(qid=str(i), retry=p.get("retry"), level=level)
+        q.update(
+            qid=str(i),
+            retry=p.get("retry"),
+            level=level,
+            mode=("variant" if p.get("variant") else "redo") if old else "new",
+            rootAttempt=(old.get("rootAttempt") or p["retry"]) if old else None,
+        )
+        if q["options"]:
+            q["optionIds"] = [secrets.token_hex(5) for _ in q["options"]]
     pid = secrets.token_hex(12)
     with sql(True) as c:
         c.execute(
@@ -239,7 +319,19 @@ def generate(request: Request, p: dict):
         "requested": count,
         "notice": msg,
         "questions": [
-            {k: x[k] for k in ("qid", "kind", "stem", "options", "engine")}
+            {
+                k: x[k]
+                for k in (
+                    "qid",
+                    "kind",
+                    "stem",
+                    "options",
+                    "engine",
+                    "mode",
+                    "optionIds",
+                )
+                if k in x
+            }
             for x in items
         ],
     }
@@ -278,6 +370,10 @@ def submit(request: Request, pid: str, p: dict):
             return json.loads(previous)
         for q in questions:
             a = answers[q["qid"]].strip()
+            if q.get("optionIds") and p.get("format") == "option-id":
+                if a not in q["optionIds"]:
+                    raise HTTPException(422, "请选择本题的一个选项")
+                a = q["options"][q["optionIds"].index(a)].strip()
             ref = q["answer"]
             kind = q["kind"]
             judge = "本地判分"
@@ -293,6 +389,9 @@ def submit(request: Request, pid: str, p: dict):
                 )
             else:
                 ok = a == ref.strip()
+                if kind == "单选" and not distinct_options(q["options"]):
+                    ok = None
+                    judge = "存疑选项 · 不计分"
             tag = {
                 "单选": "概念混淆",
                 "填空": "条件遗漏",
@@ -318,7 +417,17 @@ def submit(request: Request, pid: str, p: dict):
                 correct=ok,
                 judge=judge,
                 comment=str(comment),
-                reason="回答正确" if ok else "请自查" if ok is None else "可能：" + tag,
+                reason=(
+                    "变式验证通过"
+                    if q.get("mode") == "variant"
+                    else "已订正 · 还可验证"
+                    if q.get("mode") == "redo"
+                    else "回答正确"
+                )
+                if ok
+                else "请自查"
+                if ok is None
+                else "可能：" + tag,
             )
             cur = c.execute(
                 "insert into attempts(owner,doc,kp,correct,detail,ts) values(?,?,?,?,?,?)",
@@ -489,3 +598,115 @@ def supplement(request: Request, pid: str, p: dict):
             return payload
         ticket = reserve(c, pid)
     return grade_saved(uid, pid, ticket, rows)
+
+
+@router.post("/api/v1/review/{aid}/flag")
+def flag(request: Request, aid: int, p: dict):
+    """Quarantine a disputed attempt, without changing the immutable original reward."""
+    uid = request.state.uid
+    reason = str(p.get("reason", "")).strip()[:160]
+    if not reason:
+        raise HTTPException(422, "请简述题目问题")
+    with sql(True) as c:
+        row = c.execute(
+            "select detail from attempts where id=? and owner=?", (aid, uid)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "没有找到这条作答")
+        x = json.loads(row[0])
+        pid = x.get("paperId")
+        row = c.execute(
+            "select result from papers where id=? and owner=?", (pid, uid)
+        ).fetchone()
+        if not row or not row[0] or x["kind"] == "简答":
+            raise HTTPException(422, "仅支持本版已交卷的客观题")
+        data = json.loads(row[0])
+        if x.get("disputed") or x.get("reviewed"):
+            return data
+        x.update(
+            id=aid,
+            disputed=True,
+            originalCorrect=x["correct"],
+            correct=None,
+            reason="已反馈 · 暂不计分",
+            judge="待复核",
+        )
+        update_disputed(c, x, data)
+        db = read(c)
+        db["reports"].append(
+            dict(
+                id=secrets.token_hex(10),
+                by=uid,
+                type="question",
+                target=str(aid),
+                reason=reason,
+                time=date.today().isoformat(),
+                handled=False,
+            )
+        )
+        write(c, db)
+    return data
+
+
+def resolve_dispute(c, db, actor, report_id, decision, reason):
+    if decision not in ("void", "restore") or not reason.strip():
+        raise HTTPException(422, "请选择作废或恢复并填写原因")
+    report = next(
+        (
+            r
+            for r in db["reports"]
+            if r["id"] == report_id and r["type"] == "question" and not r["handled"]
+        ),
+        None,
+    )
+    if not report:
+        raise HTTPException(409, "反馈已处理或不存在")
+    aid = int(report["target"])
+    uid = report["by"]
+    row = c.execute(
+        "select detail from attempts where owner=? and id=?", (uid, aid)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "作答记录不存在")
+    x = json.loads(row[0])
+    pid = x["paperId"]
+    data = json.loads(
+        c.execute(
+            "select result from papers where owner=? and id=?", (uid, pid)
+        ).fetchone()[0]
+    )
+    restore = decision == "restore"
+    x.update(
+        correct=x["originalCorrect"] if restore else None,
+        disputed=not restore,
+        reviewed=True,
+        judge="人工复核",
+        reason=("已恢复原判" if restore else "题目作废 · 不计分") + "：" + reason[:120],
+    )
+    update_disputed(c, x, data)
+    report.update(handled=True, decision=decision)
+    db.setdefault("audit", []).append(
+        dict(
+            id=secrets.token_hex(10),
+            actor=actor,
+            target="题目 " + str(aid),
+            before="pending",
+            after=decision,
+            reason=reason[:200],
+            time=time.strftime("%Y-%m-%d %H:%M:%S"),
+        )
+    )
+    write(c, db)
+
+
+def update_disputed(c, x, data):
+    aid = x["id"]
+    pid = x["paperId"]
+    c.execute(
+        "update attempts set correct=?,detail=? where id=?",
+        (x["correct"], dump(x), aid),
+    )
+    data["results"] = [x if r["id"] == aid else r for r in data["results"]]
+    data["valid"] = sum(r["correct"] is not None for r in data["results"])
+    data["right"] = sum(r["correct"] is True for r in data["results"])
+    c.execute("update papers set result=? where id=?", (dump(data), pid))
